@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('api', {
   saveConfig: (partial) => ipcRenderer.invoke('config:save', partial),
   updateEmulator: (id, patch) => ipcRenderer.invoke('registry:update', id, patch),
   removeEmulator: (id) => ipcRenderer.invoke('registry:remove', id),
+  removeEmulatorAll: (ids, installedId, deleteFiles) => ipcRenderer.invoke('emulators:removeAll', { ids, installedId, deleteFiles }),
   setDefault: (system, id) => ipcRenderer.invoke('registry:setDefault', system, id),
   scan: () => ipcRenderer.invoke('library:scan'),
   exists: (paths) => ipcRenderer.invoke('fs:exists', paths),

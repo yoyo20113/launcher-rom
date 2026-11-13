@@ -308,7 +308,8 @@ function renderEmuPane(group, found) {
   pane.replaceChildren(el('div', { class: 'panel' },
     el('div', { class: 'panel-head' },
       el('h2', {}, groupLabel(group)),
-      el('span', { class: `status ${found ? 'ok' : 'ko'}` }, found ? '✓ trouvé' : '✗ exécutable introuvable')),
+      el('span', { class: `status ${found ? 'ok' : 'ko'}` }, found ? '✓ trouvé' : '✗ exécutable introuvable'),
+      el('button', { class: 'btn small danger', style: 'margin-left:auto', onclick: () => removeEmulatorGroup(group) }, "🗑 Supprimer l'émulateur")),
     cat ? el('div', { class: 'emu-install' },
       el('span', { title: cat.inst.dir }, `Installé par le launcher — version ${cat.inst.version}`),
       catEntry ? el('button', { class: 'btn small', disabled: installs.busy.has(cat.id), onclick: () => installOne(cat.id) }, installs.busy.has(cat.id) ? 'En cours…' : 'Mettre à jour') : null) : null,
@@ -322,6 +323,25 @@ function renderEmuPane(group, found) {
     ...cards,
     defaultRows.length ? el('h3', { class: 'emu-sub' }, 'Émulateur par défaut') : null,
     ...defaultRows));
+}
+
+async function removeEmulatorGroup(group) {
+  const label = groupLabel(group);
+  const cat = installedEntryFor(group[0]);
+  if (!confirm(`Retirer « ${label} » du launcher ?
+Ses réglages dans le launcher (arguments, consoles) seront perdus.`)) return;
+  const deleteFiles = !!cat && confirm(`« ${label} » a été installé par le launcher dans :
+${cat.inst.dir}
+
+Supprimer aussi ses fichiers (programme, réglages et sauvegardes de l'émulateur) ?
+
+OK = tout supprimer · Annuler = garder les fichiers sur le disque`);
+  const res = await api.removeEmulatorAll(group.map((e) => e.id), cat?.id, deleteFiles);
+  state.config = res.config;
+  state.tab = 'general';
+  toast(res.filesError ? `${label} retiré, mais fichiers non supprimés : ${res.filesError}` : `${label} supprimé`, res.filesError ? 'error' : 'ok');
+  renderEmulators();
+  renderCatalog();
 }
 
 // ---------- Émulateurs fournis ----------
