@@ -9,6 +9,7 @@ const { createRegistry } = require('./lib/registry');
 const installer = require('./lib/installer');
 const decrypt3ds = require('./lib/decrypt3ds');
 const extras = require('./lib/extras');
+const userdata = require('./lib/userdata');
 
 const CONFIG_PATH = path.join(app.getPath('userData'), 'config.json');
 const DEFAULT_CONFIG = {
@@ -184,6 +185,19 @@ ipcMain.handle('emulators:open', (_e, id) => {
 
 // ---------- Fichiers complémentaires (BIOS, clés) ----------
 // L'interface ne fournit jamais de destination : on ré-analyse le dossier au moment de copier.
+// ---------- Import des réglages / sauvegardes d'un autre émulateur ----------
+// L'interface ne donne que l'id de l'émulateur cible et le dossier source : les chemins sont recalculés ici.
+const emuById = (id) => config.emulators.find((e) => e.id === id);
+ipcMain.handle('userdata:plan', (_e, { targetId, sourceDir }) => {
+  const t = emuById(targetId);
+  return t ? userdata.planImport(t, sourceDir) : { ok: false, error: 'Émulateur introuvable.' };
+});
+ipcMain.handle('userdata:apply', (_e, { targetId, sourceDir, ids, replaceIds }) => {
+  const t = emuById(targetId);
+  return t ? userdata.applyImport(t, sourceDir, { ids, replaceIds }) : { ok: false, error: 'Émulateur introuvable.' };
+});
+ipcMain.handle('userdata:can', (_e, ids) => Object.fromEntries(ids.map((id) => [id, userdata.canImport(emuById(id))])));
+
 // Fichiers requis manquants, par id d'émulateur (pour les onglets de réglages)
 ipcMain.handle('extras:missing', (_e, ids) => Object.fromEntries(ids.map((id) => [id, extras.missingDependencies(config.emulators.find((e) => e.id === id))])));
 ipcMain.handle('extras:scan', (_e, folder) => {

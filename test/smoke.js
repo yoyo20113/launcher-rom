@@ -7,6 +7,7 @@ const assert = require('assert');
 const { scanLibrary } = require('../lib/scanner');
 const { detectEmulators, buildCommand, launch } = require('../lib/emulators');
 const extras = require('../lib/extras');
+const userdata = require('../lib/userdata');
 const installer = require('../lib/installer');
 const { PROFILES } = require('../lib/profiles');
 const { createStore, memoryAdapter } = require('../lib/store');
@@ -202,6 +203,50 @@ assert.deepEqual(installer.byId.retroarch.systems, ['nes', 'snes', 'n64', 'gb', 
   assert.equal(det.added.length, 0);
   assert.equal(det.merged[0].into, 'Dolphin');
   assert.equal(store2.data.emulators.length, 2);
+}
+
+// --- Import des réglages / sauvegardes d'un autre émulateur ---
+{
+  const base = path.join(tmp, 'import');
+  const w = (rel, txt) => { const p = path.join(base, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, txt); };
+  // ancien Dolphin (portable) avec réglages et carte mémoire
+  w('ancien/Dolphin.exe', '');
+  w('ancien/User/Config/Dolphin.ini', 'mes reglages');
+  w('ancien/User/Config/GFX.ini', 'gfx');
+  w('ancien/User/GC/carte.raw', 'sauvegarde');
+  // Dolphin installé par le launcher : un Dolphin.ini par défaut déjà présent, GFX.ini identique
+  w('neuf/Dolphin.exe', '');
+  w('neuf/User/Config/Dolphin.ini', 'reglages par defaut');
+  w('neuf/User/Config/GFX.ini', 'gfx');
+  const target = { name: 'Dolphin', exe: path.join(base, 'neuf', 'Dolphin.exe') };
+  const source = path.join(base, 'ancien');
+
+  assert.ok(userdata.canImport(target));
+  assert.ok(!userdata.canImport({ name: 'Mesen', exe: 'C:\\x\\Mesen.exe' }));
+  const plan = userdata.planImport(target, source);
+  assert.ok(plan.ok);
+  const cfg = plan.items.find((i) => i.id === 'Config');
+  assert.deepEqual([cfg.files.new, cfg.files.diff, cfg.files.same], [0, 1, 1]);
+  assert.equal(plan.items.find((i) => i.id === 'GC').files.new, 1);
+  assert.equal(fs.existsSync(path.join(base, 'neuf', 'User', 'GC')), false, "l'aperçu ne copie rien");
+
+  // sans « remplacer » : la sauvegarde est copiée, le réglage différent est gardé tel quel
+  let r = userdata.applyImport(target, source, { ids: ['Config', 'GC'], replaceIds: [] });
+  assert.equal(r.copied, 1);
+  assert.equal(fs.readFileSync(path.join(base, 'neuf/User/Config/Dolphin.ini'), 'utf8'), 'reglages par defaut', 'jamais écrasé sans accord');
+  assert.equal(fs.readFileSync(path.join(base, 'neuf/User/GC/carte.raw'), 'utf8'), 'sauvegarde');
+
+  // avec « remplacer » : réglages importés, ancien fichier sauvegardé
+  r = userdata.applyImport(target, source, { ids: ['Config'], replaceIds: ['Config'] });
+  assert.equal(r.replaced, 1);
+  assert.equal(fs.readFileSync(path.join(base, 'neuf/User/Config/Dolphin.ini'), 'utf8'), 'mes reglages');
+  const baks = fs.readdirSync(path.join(base, 'neuf/User/Config')).filter((f) => f.endsWith('.bak-launcher'));
+  assert.equal(baks.length, 1);
+  assert.equal(fs.readFileSync(path.join(base, 'neuf/User/Config', baks[0]), 'utf8'), 'reglages par defaut', "l'ancien fichier est conservé");
+
+  // même dossier source et destination : refusé
+  const self = userdata.planImport(target, path.join(base, 'neuf'));
+  assert.ok(!self.ok || !self.srcRoot.startsWith(path.join(base, 'neuf')), 'la destination n est jamais sa propre source');
 }
 
 // --- Vrai lancement avec cmd.exe comme "émulateur" ---
