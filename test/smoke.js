@@ -335,6 +335,21 @@ test(async () => {
   assert.ok(fs.existsSync(img1), "l'image d'origine de l'utilisateur n'est jamais touchée");
 }
 
+// --- Noms propres ---
+{
+  const { cleanName } = require('../lib/scanner');
+  assert.equal(cleanName('Super Mario World (USA) (Rev 1) [!]'), 'Super Mario World');
+  assert.equal(cleanName('Legend of Zelda, The - A Link to the Past (USA)'), 'The Legend of Zelda - A Link to the Past');
+  assert.equal(cleanName('Roi Lion, Le (France)'), 'Le Roi Lion');
+  assert.equal(cleanName('Mario_Kart__64'), 'Mario Kart 64');
+  assert.equal(cleanName('(USA)'), '(USA)', 'jamais de nom vide');
+
+  const dup = path.join(tmp, 'dups');
+  touch(path.join(dup, 'Sonic (USA).md')); touch(path.join(dup, 'Sonic (Europe).md')); touch(path.join(dup, 'Alex Kidd (USA).sms'));
+  const names = scanLibrary([{ path: dup, system: 'auto' }]).games.map((g) => g.name).sort();
+  assert.deepEqual(names, ['Alex Kidd', 'Sonic (Europe)', 'Sonic (USA)'], 'doublons distingués, les autres inchangés');
+}
+
 // --- Favoris ---
 {
   const store4 = createStore(memoryAdapter(), {});
