@@ -448,6 +448,22 @@ test(async () => {
   assert.equal(fs.readFileSync(`${ini}.bak-launcher`, 'utf8'), '[Analytics]\nID = 1\n', 'ancien fichier gardé');
   assert.equal(gl.addToGameList(emu, g.rom, { running: () => true }).status, 'present');
   assert.equal(gl.addToGameList({ name: 'melonDS', exe: 'C:\\x\\melonDS.exe' }, g.rom).status, 'unsupported');
+
+  // Ouverture directe de la fenêtre du jeu dans l'émulateur (uiauto.ps1)
+  assert.ok(gl.canOpenInEmulator({ exe: 'C:\\x\\Cemu.exe' }, 'graphicPacks'));
+  assert.ok(gl.canOpenInEmulator({ exe: 'C:\\x\\Cemu.exe' }, 'settings'));
+  assert.ok(gl.canOpenInEmulator({ exe: 'C:\\x\\suyu.exe' }) && gl.canOpenInEmulator({ exe: 'C:\\x\\azahar.exe' }));
+  assert.ok(!gl.canOpenInEmulator({ exe: 'C:\\x\\suyu.exe' }, 'graphicPacks'), 'packs graphiques : Cemu seulement');
+  assert.ok(!gl.canOpenInEmulator(emu), 'Dolphin : pas encore');
+  const ps1 = fs.readFileSync(path.join(__dirname, '..', 'lib', 'uiauto.ps1'));
+  assert.deepEqual([...ps1.subarray(0, 3)], [0xef, 0xbb, 0xbf], 'uiauto.ps1 en UTF-8 avec BOM (sinon Windows PowerShell lit mal les accents)');
+  test(async () => {
+    assert.equal((await gl.openInEmulator(emu, g.rom)).step, 'unsupported');
+    if (process.platform !== 'win32') return;
+    // Émulateur absent : le script répond proprement (JSON) au lieu de rester bloqué
+    const r = await gl.openInEmulator({ exe: path.join(tmp, 'Cemu', 'Cemu.exe') }, g.rom, 'graphicPacks', { timeoutSec: 1 });
+    assert.deepEqual([r.ok, r.step], [false, 'process'], JSON.stringify(r));
+  });
   for (const [k, v] of Object.entries(env)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
 }
 

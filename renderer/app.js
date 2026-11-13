@@ -384,6 +384,8 @@ async function pickCover(game) {
  * graphicPacks (Cemu) : indique comment ouvrir les packs graphiques du jeu au lieu de son profil.
  */
 async function openGameEmulator(game, emulatorId, graphicPacks = false) {
+  const name = `« ${game.name} »`;
+  if (emulatorId === undefined) toast(`Ouverture ${graphicPacks ? 'des packs graphiques' : 'des réglages'} de ${name} dans l'émulateur…`, 'info', 4000);
   const r = await api.openGameEmulator(game, emulatorId, graphicPacks);
   if (r.choose) {
     const choice = await chooseEmulator(r.systemName, r.choose);
@@ -391,11 +393,17 @@ async function openGameEmulator(game, emulatorId, graphicPacks = false) {
   }
   if (!r.ok) return toast(r.error, 'error', 8000);
   const { status, hint, error } = r.list || {};
-  const where = graphicPacks ? 'clic droit sur le jeu → Modifier les packs graphiques' : hint;
-  const name = `« ${game.name} »`;
+  const where = graphicPacks ? 'clic droit sur le jeu → Edit graphic packs' : hint;
+  const noPacks = graphicPacks && !r.graphicPacks?.installed
+    ? ' Aucun pack installé pour l\'instant : bouton « Download latest community graphic packs » dans cette fenêtre.' : '';
+  // La fenêtre du jeu s'est ouverte dans l'émulateur
+  if (r.auto?.ok) {
+    return toast(`${graphicPacks ? 'Packs graphiques' : 'Réglages'} de ${name} ouverts dans ${r.emulator}.${noPacks}`, 'ok', noPacks ? 10000 : 6000);
+  }
+  if (r.auto) {
+    return toast(`${r.emulator} ouvert, mais la fenêtre de ${name} n'a pas pu s'ouvrir toute seule (${r.auto.error || r.auto.step}). ${capital(where)}.`, 'error', 12000);
+  }
   if (status === 'added' || status === 'present') {
-    const noPacks = graphicPacks && !r.graphicPacks?.installed
-      ? ' Aucun pack installé pour l\'instant : Options → Packs graphiques → « Télécharger les derniers packs de la communauté ».' : '';
     return toast(`${r.emulator} ouvert : ${name} ${status === 'added' ? 'a été ajouté à' : 'est dans'} sa liste. ${capital(where)}.${noPacks}`, 'ok', 10000);
   }
   if (status === 'noconfig') {
