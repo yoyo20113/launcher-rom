@@ -241,16 +241,25 @@ ipcMain.handle('game:reveal', (_e, gamePath) => shell.showItemInFolder(gamePath)
 
 // Réglages dans l'émulateur : ajoute le jeu à la liste de l'émulateur qui le lancerait, puis l'ouvre.
 // `graphicPacks` (Cemu) : renvoie aussi le dossier des packs graphiques.
-ipcMain.handle('game:openEmulator', (_e, { game, emulatorId, graphicPacks }) => {
+// Puis, si l'émulateur le permet (Cemu, Yuzu et forks, Azahar), ouvre directement la fenêtre du jeu dans
+// l'émulateur (réglages / profil, ou packs graphiques) comme le ferait un clic droit sur le jeu.
+ipcMain.handle('game:openEmulator', async (_e, { game, emulatorId, graphicPacks }) => {
   const r = registry.resolveForLaunch(game.system, emulatorId, false);
   if (r.error) return { ok: false, error: r.error };
   if (r.choose) return { ok: false, choose: r.choose, systemName: r.systemName };
-  const list = gamelists.addToGameList(r.emulator, game.path);
+  const emu = r.emulator;
+  const list = gamelists.addToGameList(emu, game.path);
   if (list.status === 'running') {
-    return { ok: false, error: `${r.emulator.name} est déjà ouvert : ferme-le puis réessaie, pour que « ${game.name} » s'ajoute à sa liste.` };
+    return { ok: false, error: `${emu.name} est déjà ouvert : ferme-le puis réessaie, pour que « ${game.name} » s'ajoute à sa liste.` };
   }
-  const res = openEmulator(r.emulator);
-  if (graphicPacks && res.ok) res.graphicPacks = gamelists.cemuGraphicPacks(r.emulator);
+  // Déjà ouvert (et le jeu déjà dans sa liste) : on s'en sert au lieu d'en lancer un second
+  const res = gamelists.isRunning(emu.exe) ? { ok: true, emulator: emu.name } : openEmulator(emu);
+  if (!res.ok) return res;
+  const what = graphicPacks ? 'graphicPacks' : 'settings';
+  if (graphicPacks) res.graphicPacks = gamelists.cemuGraphicPacks(emu);
+  if (['added', 'present'].includes(list.status) && gamelists.canOpenInEmulator(emu, what)) {
+    res.auto = await gamelists.openInEmulator(emu, game.path, what);
+  }
   return { ...res, list };
 });
 
