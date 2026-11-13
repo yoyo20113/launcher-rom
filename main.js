@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { SYSTEMS, byId } = require('./lib/systems');
@@ -11,6 +11,7 @@ const decrypt3ds = require('./lib/decrypt3ds');
 const extras = require('./lib/extras');
 const userdata = require('./lib/userdata');
 const { createGameMeta } = require('./lib/gamemeta');
+const gamelists = require('./lib/gamelists');
 
 const CONFIG_PATH = path.join(app.getPath('userData'), 'config.json');
 const DEFAULT_CONFIG = {
@@ -205,16 +206,52 @@ ipcMain.handle('game:pickCover', async (_e, gamePath) => {
     return { ok: false, error: err.message, config };
   }
 });
+ipcMain.handle('game:setFavorite', (_e, { gamePath, value }) => {
+  gameMeta.toggleFavorite(gamePath, !!value);
+  return config;
+});
 ipcMain.handle('game:clearCover', (_e, gamePath) => {
   gameMeta.clearCover(gamePath);
   return config;
 });
-// Réglages dans l'émulateur : ouvre l'émulateur qui lancerait ce jeu (le jeu s'y retrouve dans sa propre liste)
-ipcMain.handle('game:openEmulator', (_e, { game, emulatorId }) => {
+// Page d'un jeu : taille sur le disque (un .cue/.gdi/.m3u compte aussi les fichiers qu'il référence)
+function diskSize(file, depth = 0) {
+  let size = fs.statSync(file).size;
+  const ext = path.extname(file).toLowerCase();
+  if (depth > 1 || !['.cue', '.gdi', '.m3u'].includes(ext)) return size;
+  const refs = new Set();
+  for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
+    const m = ext === '.cue' ? line.match(/^\s*FILE\s+"([^"]+)"/i)
+      : ext === '.gdi' ? line.match(/^\s*\d+\s+\d+\s+\d+\s+\d+\s+(?:"([^"]+)"|(\S+))/)
+      : line.trim() && !line.trim().startsWith('#') ? [null, line.trim()] : null;
+    const ref = m && (m[1] || m[2]);
+    if (ref) refs.add(path.resolve(path.dirname(file), ref));
+  }
+  for (const f of refs) { try { size += diskSize(f, depth + 1); } catch {} }
+  return size;
+}
+ipcMain.handle('game:info', (_e, gamePath) => {
+  try {
+    return { exists: true, size: diskSize(gamePath) };
+  } catch {
+    return { exists: fs.existsSync(gamePath) };
+  }
+});
+ipcMain.handle('game:reveal', (_e, gamePath) => shell.showItemInFolder(gamePath));
+
+// Réglages dans l'émulateur : ajoute le jeu à la liste de l'émulateur qui le lancerait, puis l'ouvre.
+// `graphicPacks` (Cemu) : renvoie aussi le dossier des packs graphiques.
+ipcMain.handle('game:openEmulator', (_e, { game, emulatorId, graphicPacks }) => {
   const r = registry.resolveForLaunch(game.system, emulatorId, false);
   if (r.error) return { ok: false, error: r.error };
   if (r.choose) return { ok: false, choose: r.choose, systemName: r.systemName };
-  return openEmulator(r.emulator);
+  const list = gamelists.addToGameList(r.emulator, game.path);
+  if (list.status === 'running') {
+    return { ok: false, error: `${r.emulator.name} est déjà ouvert : ferme-le puis réessaie, pour que « ${game.name} » s'ajoute à sa liste.` };
+  }
+  const res = openEmulator(r.emulator);
+  if (graphicPacks && res.ok) res.graphicPacks = gamelists.cemuGraphicPacks(r.emulator);
+  return { ...res, list };
 });
 
 // ---------- Fichiers complémentaires (BIOS, clés) ----------
@@ -310,7 +347,10 @@ ipcMain.handle('game:launch', async (_e, { game, emulatorId, remember }) => {
   if (r.error) return { ok: false, error: r.error };
   if (r.choose) return { ok: false, choose: r.choose, systemName: r.systemName };
   try {
-    await launch(r.emulator, game.path);
+    await launch(r.emulator, game.path, (ms) => {
+      registry.addPlaytime(game.path, ms);
+      if (win && !win.isDestroyed()) win.webContents.send('game:exited', { path: game.path, stats: config.stats[game.path] });
+    });
   } catch (err) {
     return { ok: false, error: err.message };
   }

@@ -58,6 +58,22 @@ Mets une image (`.png`, `.jpg` ou `.webp`) qui porte **le même nom que la ROM**
 - dans un sous-dossier `covers\` du dossier de la ROM, ou
 - dans `covers\` à la racine du dossier de ROMs.
 
+Sinon, la jaquette est prise dans la **base de jaquettes** du launcher (dossier `jaquettes\`, ~40 000 images, ~1,7 Go) : jusqu'à 5000 jeux par console, les plus diffusés, pour toutes les consoles des émulateurs fournis + la Switch. Elle n'est pas dans le dépôt git ; pour la construire ou la mettre à jour :
+
+```bash
+npm run covers
+npm run covers -- --only snes,switch
+```
+
+La jaquette est retrouvée d'après le nom de la ROM, même s'il n'est pas exactement celui de la base :
+- tags ignorés (`(USA)`, `(Rev 1)`, `[!]`, `(Disc 1)`…) : la jaquette d'une autre région du même jeu convient ;
+- `Legend of Zelda, The` = `The Legend of Zelda`, `Final Fantasy VII` = `Final Fantasy 7`, `super_mario_world`, `&` / `and`, accents ;
+- petites fautes (`Super Mario Wrld`) et noms abrégés (`Pokemon Red` → *Pokemon - Red Version*) ;
+- **Switch** : l'id de titre dans le nom (`Jeu [0100…000][v0].nsp`, mises à jour comprises) ;
+- **Arcade** : le nom court du zip (`sf2ce.zip` → *Street Fighter II' Champion Edition*).
+
+Sources : [libretro-thumbnails](https://github.com/libretro-thumbnails) (jaquettes), [titledb](https://github.com/blawar/titledb) (icônes eShop Switch), base FBNeo de [libretro-database](https://github.com/libretro/libretro-database) (noms courts arcade).
+
 ## Contrôles
 
 | Action | Clavier | Manette |

@@ -99,6 +99,12 @@ assert.deepEqual(cmd.args, ['-L', path.join(emus, 'RetroArch') + '\\cores\\snes9
 
   reg.recordPlay('a.iso'); reg.recordPlay('a.iso');
   assert.equal(adapter.saved.stats['a.iso'].plays, 2);
+  reg.addPlaytime('a.iso', 90000); reg.addPlaytime('a.iso', 30000);
+  reg.addPlaytime('jamais-lance.iso', 5000); // pas de stats : ignoré
+  reg.recordPlay('a.iso');
+  assert.equal(adapter.saved.stats['a.iso'].time, 120000, 'temps de jeu cumulé et gardé au lancement suivant');
+  assert.equal(adapter.saved.stats['a.iso'].plays, 3);
+  assert.equal(adapter.saved.stats['jamais-lance.iso'], undefined);
 }
 
 // --- Profils d'émulateurs : détection et catalogue viennent de la même table ---
@@ -327,6 +333,122 @@ test(async () => {
   meta.setName(rom, '');
   assert.equal(store3.data.overrides[rom], undefined, 'plus aucune personnalisation : entrée supprimée');
   assert.ok(fs.existsSync(img1), "l'image d'origine de l'utilisateur n'est jamais touchée");
+}
+
+// --- Noms propres ---
+{
+  const { cleanName } = require('../lib/scanner');
+  assert.equal(cleanName('Super Mario World (USA) (Rev 1) [!]'), 'Super Mario World');
+  assert.equal(cleanName('Legend of Zelda, The - A Link to the Past (USA)'), 'The Legend of Zelda - A Link to the Past');
+  assert.equal(cleanName('Roi Lion, Le (France)'), 'Le Roi Lion');
+  assert.equal(cleanName('Mario_Kart__64'), 'Mario Kart 64');
+  assert.equal(cleanName('(USA)'), '(USA)', 'jamais de nom vide');
+
+  const dup = path.join(tmp, 'dups');
+  touch(path.join(dup, 'Sonic (USA).md')); touch(path.join(dup, 'Sonic (Europe).md')); touch(path.join(dup, 'Alex Kidd (USA).sms'));
+  const names = scanLibrary([{ path: dup, system: 'auto' }]).games.map((g) => g.name).sort();
+  assert.deepEqual(names, ['Alex Kidd', 'Sonic (Europe)', 'Sonic (USA)'], 'doublons distingués, les autres inchangés');
+}
+
+// --- Favoris ---
+{
+  const store4 = createStore(memoryAdapter(), {});
+  const meta = createGameMeta(store4, path.join(tmp, 'covers-fav'));
+  const rom = 'C:\ROMs\Mario.sfc';
+  assert.equal(meta.toggleFavorite(rom), true);
+  assert.equal(store4.data.favorites[rom], true, 'ajouté aux favoris');
+  assert.equal(meta.toggleFavorite(rom), false);
+  assert.equal(store4.data.favorites[rom], undefined, 'retiré des favoris');
+  assert.equal(meta.toggleFavorite(rom, true), true);
+  assert.equal(meta.toggleFavorite(rom, true), true, 'idempotent');
+}
+
+// --- Ajout d'un jeu à la liste de l'émulateur (réglages par jeu) ---
+{
+  const gl = require('../lib/gamelists');
+  const E = gl.edits;
+  const g = { rom: 'D:\\ROMs\\GC\\Zelda.rvz', dir: 'D:\\ROMs\\GC' };
+
+  // Dolphin : section absente -> créée ; second appel -> déjà présent
+  let t = E.dolphin('[Analytics]\r\nID = 1\r\n', g);
+  assert.match(t, /\[General\]\r\nISOPaths = 1\r\nISOPath0 = D:\/ROMs\/GC/);
+  assert.equal(E.dolphin(t, g), null);
+  t = E.dolphin('[General]\nISOPaths = 1\nISOPath0 = E:/Wii\nRecursiveISOPaths = False\n[Core]\nX = 1\n', g);
+  assert.match(t, /ISOPath0 = E:\/Wii\nRecursiveISOPaths = False\nISOPaths = 2\nISOPath1 = D:\/ROMs\/GC\n\[Core\]/);
+  assert.equal(E.dolphin('[General]\nISOPath0 = D:/ROMs\nRecursiveISOPaths = True\n', g), null, 'dossier parent récursif');
+
+  // PCSX2 / DuckStation
+  t = E.gameListPaths('[Main]\nA = 1\n\n[GameList]\nRecursivePaths = E:\\PS2\n\n[UI]\nB = 2\n', g);
+  assert.match(t, /RecursivePaths = E:\\PS2\nPaths = D:\\ROMs\\GC\n\n\[UI\]/);
+  assert.equal(E.gameListPaths(t, g), null);
+  assert.equal(E.gameListPaths('[GameList]\nRecursivePaths = D:\\ROMs\n', g), null);
+
+  // PPSSPP : le jeu passe en tête des récents
+  t = E.ppsspp('[Recent]\nFileName0 = E:/a.iso\nFileName1 = E:/b.iso\n[Other]\n', g);
+  assert.match(t, /\[Recent\]\nFileName0 = D:\/ROMs\/GC\/Zelda\.rvz\nFileName1 = E:\/a\.iso\nFileName2 = E:\/b\.iso\n\[Other\]/);
+  assert.equal(E.ppsspp(t, g), null);
+
+  // Cemu : <GamePaths/> vide, puis avec entrées ; jeu en dossier (code/*.rpx)
+  const wiiu = { rom: 'D:\\ROMs\\cemu\\BOTW & co\\code\\U-King.rpx' };
+  wiiu.dir = gl.gameDir(wiiu.rom);
+  assert.equal(wiiu.dir, 'D:\\ROMs\\cemu');
+  t = E.cemu('<content>\n    <RecentNFCFiles/>\n    <GamePaths/>\n    <GameCache/>\n</content>\n', wiiu);
+  assert.match(t, /    <GamePaths>\n        <Entry>D:\/ROMs\/cemu<\/Entry>\n    <\/GamePaths>\n    <GameCache\/>/);
+  assert.equal(E.cemu(t, wiiu), null);
+  t = E.cemu(t, { dir: 'E:\\A&B' });
+  assert.match(t, /<Entry>D:\/ROMs\/cemu<\/Entry>\n        <Entry>E:\/A&amp;B<\/Entry>/);
+  assert.equal(E.cemu(t, { dir: 'E:\\A&B' }), null, 'les & sont relus correctement');
+
+  // Azahar / Yuzu (Qt)
+  const qt = '[UI]\nPaths\\gamedirs\\size=2\nX=1\nPaths\\gamedirs\\1\\path=SDMC\nPaths\\gamedirs\\1\\deep_scan=false\nPaths\\gamedirs\\2\\path=E:/Switch\nPaths\\gamedirs\\2\\deep_scan=true\nY=2\n[Web]\n';
+  t = E.qtGameDirs(qt, g);
+  assert.match(t, /Paths\\gamedirs\\size=3\n/);
+  assert.match(t, /deep_scan=true\nPaths\\gamedirs\\3\\path=D:\/ROMs\/GC\nPaths\\gamedirs\\3\\deep_scan\\default=true\n.*\nPaths\\gamedirs\\3\\expanded\\default=true\nPaths\\gamedirs\\3\\expanded=true\nY=2/);
+  assert.equal(E.qtGameDirs(t, g), null);
+  assert.equal(E.qtGameDirs(qt, { dir: 'E:\\Switch\\RPG' }), null, 'sous-dossier d\'un dossier parcouru en profondeur');
+
+  // Ryujinx, Flycast
+  t = E.ryujinx('{"version":50,"game_dirs":["E:\\\\NX"]}', g);
+  assert.deepEqual(JSON.parse(t).game_dirs, ['E:\\NX', 'D:\\ROMs\\GC']);
+  assert.equal(E.ryujinx(t, g), null);
+  t = E.flycast('[config]\nDreamcast.ContentPath = E:\\DC\n', g);
+  assert.match(t, /Dreamcast\.ContentPath = E:\\DC;D:\\ROMs\\GC/);
+  assert.equal(E.flycast(t, g), null);
+
+  // Bout en bout, sur de vrais fichiers. AppData et Documents pointent vers le dossier de test :
+  // ne jamais toucher aux réglages des émulateurs installés sur la machine.
+  const home = path.join(tmp, 'home');
+  const env = { APPDATA: process.env.APPDATA, LOCALAPPDATA: process.env.LOCALAPPDATA, USERPROFILE: process.env.USERPROFILE, HOME: process.env.HOME };
+  Object.assign(process.env, { APPDATA: path.join(home, 'Roaming'), LOCALAPPDATA: path.join(home, 'Local'), USERPROFILE: home, HOME: home });
+  assert.ok(os.homedir().startsWith(tmp), 'dossier personnel isolé');
+  const installedIni = path.join(home, 'Roaming', 'Dolphin Emulator', 'Config', 'Dolphin.ini');
+  touch(installedIni);
+
+  // Dolphin portable (portable.txt) : seul son propre fichier compte, pas celui d'une autre installation
+  const dol = path.join(tmp, 'Dolphin-x64');
+  touch(path.join(dol, 'Dolphin.exe'));
+  touch(path.join(dol, 'portable.txt'));
+  const ini = path.join(dol, 'User', 'Config', 'Dolphin.ini');
+  const emu = { name: 'Dolphin', exe: path.join(dol, 'Dolphin.exe') };
+  assert.equal(gl.addToGameList(emu, g.rom, { running: () => false }).status, 'noconfig', 'jamais de fichier créé');
+  assert.equal(fs.existsSync(ini), false);
+  assert.equal(fs.readFileSync(installedIni, 'utf8'), '', "l'autre installation n'est pas touchée");
+  // Non portable : réglages dans AppData
+  fs.rmSync(path.join(dol, 'portable.txt'));
+  assert.equal(gl.settingsFile(emu), installedIni);
+  touch(path.join(dol, 'portable.txt'));
+  fs.mkdirSync(path.dirname(ini), { recursive: true });
+  fs.writeFileSync(ini, '[Analytics]\nID = 1\n');
+  assert.equal(gl.addToGameList(emu, g.rom, { running: () => true }).status, 'running');
+  assert.equal(fs.readFileSync(ini, 'utf8'), '[Analytics]\nID = 1\n', 'rien écrit si l\'émulateur tourne');
+  const added = gl.addToGameList(emu, g.rom, { running: () => false });
+  assert.equal(added.status, 'added');
+  assert.match(added.hint, /Propriétés/);
+  assert.match(fs.readFileSync(ini, 'utf8'), /ISOPath0 = D:\/ROMs\/GC/);
+  assert.equal(fs.readFileSync(`${ini}.bak-launcher`, 'utf8'), '[Analytics]\nID = 1\n', 'ancien fichier gardé');
+  assert.equal(gl.addToGameList(emu, g.rom, { running: () => true }).status, 'present');
+  assert.equal(gl.addToGameList({ name: 'melonDS', exe: 'C:\\x\\melonDS.exe' }, g.rom).status, 'unsupported');
+  for (const [k, v] of Object.entries(env)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
 }
 
 // --- Vrai lancement avec cmd.exe comme "émulateur" ---
