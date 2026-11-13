@@ -217,6 +217,35 @@ function coverEl(g, sys, cls = 'placeholder') {
         el('span', { class: 'ph-sys' }, sys.name), el('span', { class: 'ph-name' }, g.name));
 }
 
+const RA_NOTES = {
+  nocreds: ['Connecte ton compte RetroAchievements pour voir les succès de ce jeu.', 'Ouvrir les réglages'],
+  unsupported: ['RetroAchievements ne gère pas cette console.'],
+  nogame: ["Ce jeu n'a pas de succès sur RetroAchievements (ou sa version n'est pas reconnue)."],
+};
+
+function fillAchievements(box, r) {
+  if (r.status !== 'ok') {
+    const [text, action] = RA_NOTES[r.status] || [`Succès indisponibles : ${r.error}`];
+    return box.replaceChildren(...[
+      el('span', { class: 'ra-note' }, text),
+      action ? el('button', { class: 'btn small', onclick: () => showView('settings') }, action) : null,
+    ].filter(Boolean));
+  }
+  const pct = r.total ? Math.round((r.earned / r.total) * 100) : 0;
+  box.replaceChildren(...[
+    el('div', { class: 'ra-head' },
+      el('div', { class: 'txt' },
+        el('strong', {}, `${r.earned} / ${r.total} succès · ${r.earnedPoints} / ${r.points} points`),
+        el('div', { class: 'gp-progress' }, el('div', { style: `width:${pct}%` }))),
+      el('a', { href: r.url, target: '_blank', rel: 'noreferrer', class: 'ra-link' }, 'Voir sur RetroAchievements')),
+    r.by === 'title' ? el('div', { class: 'ra-note' }, "Jeu retrouvé d'après son nom : si ta ROM est une autre version, certains succès peuvent ne pas s'appliquer.") : null,
+    el('div', { class: 'ra-list' }, r.achievements.map((a) => el('div', { class: `ra-item${a.earned ? ' earned' : ''}`, title: a.earned ? `Débloqué le ${a.earned}` : 'Pas encore débloqué' },
+      el('img', { src: a.badge, alt: '', loading: 'lazy' }),
+      el('div', { class: 'txt' }, el('strong', {}, a.title), el('span', {}, a.description)),
+      el('span', { class: 'pts' }, `${a.points} pts`)))),
+  ].filter(Boolean));
+}
+
 function renderGamePage() {
   const page = $('#view-game');
   const g = gameByPath(state.gamePath);
@@ -239,6 +268,7 @@ function renderGamePage() {
   const icon = (ico, title, fn) => el('button', { class: 'gp-icon', title, 'aria-label': title, onclick: fn }, ico);
 
   const size = el('dd', {}, '…');
+  const ra = el('div', { class: 'gp-box gp-ra' }, el('span', { class: 'ra-note' }, 'Chargement…'));
   const activity = st.plays
     ? [
         el('div', { class: 'gp-activity' },
@@ -276,6 +306,7 @@ function renderGamePage() {
     el('div', { class: 'gp-body' },
       el('div', {},
         el('section', { class: 'gp-section' }, el('h2', { class: 'gp-h' }, 'Activité'), el('div', { class: 'gp-box' }, ...activity)),
+        el('section', { class: 'gp-section' }, el('h2', { class: 'gp-h' }, '🏆 Succès'), ra),
         el('section', { class: 'gp-section' }, el('h2', { class: 'gp-h' }, 'Informations'),
           el('dl', { class: 'gp-box gp-info' },
             el('dt', {}, 'Console'), el('dd', {}, sys.name),
@@ -302,6 +333,10 @@ function renderGamePage() {
             el('div', { class: 'gp-more' },
               `${others.length + 1} jeux sur cette console · `,
               el('button', { onclick: () => setFilter(g.system) }, 'Tout voir')))) : null)));
+
+  api.raGame({ path: g.path, file: g.file, name: g.origName, system: g.system }).then((r) => {
+    if (state.gamePath === g.path) fillAchievements(ra, r);
+  });
 
   api.gameInfo(g.path).then((info) => {
     if (state.gamePath !== g.path) return;
@@ -837,7 +872,25 @@ $('#btn-install-root').onclick = async () => {
   renderCatalog();
 };
 
+async function renderRetro() {
+  const s = await api.raStatus();
+  $('#ra-user').value = s.user;
+  $('#ra-key').value = '';
+  $('#ra-key').placeholder = s.hasKey ? '•••••• (enregistrée, laisse vide pour la garder)' : 'Clé API';
+}
+
+$('#ra-save').onclick = async () => {
+  const msg = $('#ra-msg');
+  msg.className = 'status';
+  msg.textContent = 'Vérification…';
+  const r = await api.raSave($('#ra-user').value, $('#ra-key').value);
+  await renderRetro();
+  msg.className = `status ${r.ok ? 'ok' : 'ko'}`;
+  msg.textContent = r.cleared ? 'Compte retiré.' : r.ok ? `✓ Connecté : ${r.user}` : `✗ ${r.error}`;
+};
+
 function renderSettings() {
+  renderRetro();
   renderFolders();
   renderCatalog();
   checkUpdates();

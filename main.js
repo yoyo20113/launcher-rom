@@ -12,6 +12,7 @@ const extras = require('./lib/extras');
 const userdata = require('./lib/userdata');
 const { createGameMeta } = require('./lib/gamemeta');
 const gamelists = require('./lib/gamelists');
+const { createRetroAchievements } = require('./lib/retroachievements');
 
 const CONFIG_PATH = path.join(app.getPath('userData'), 'config.json');
 const DEFAULT_CONFIG = {
@@ -27,6 +28,7 @@ const store = createStore(fileAdapter(CONFIG_PATH), DEFAULT_CONFIG);
 const config = store.data; // objet vivant, partagé avec le registre
 const registry = createRegistry(store);
 const gameMeta = createGameMeta(store, path.join(app.getPath('userData'), 'covers'));
+const retro = createRetroAchievements({ store, cacheDir: path.join(app.getPath('userData'), 'cache') });
 const saveConfig = () => store.update({});
 
 let win;
@@ -210,6 +212,21 @@ ipcMain.handle('game:setFavorite', (_e, { gamePath, value }) => {
   gameMeta.toggleFavorite(gamePath, !!value);
   return config;
 });
+// Succès RetroAchievements : l'interface ne donne que le jeu ; la clé API ne quitte jamais ce processus
+ipcMain.handle('ra:status', () => ({ user: config.retroAchievements?.user || '', hasKey: !!config.retroAchievements?.key }));
+ipcMain.handle('ra:save', async (_e, { user, key }) => {
+  const u = String(user || '').trim();
+  const k = String(key || '').trim() || config.retroAchievements?.key || '';
+  if (!u && !k) {
+    store.update({ retroAchievements: {} });
+    retro.forget();
+    return { ok: true, cleared: true };
+  }
+  const r = await retro.test(u, k);
+  if (r.ok) { store.update({ retroAchievements: { user: u, key: k } }); retro.forget(); }
+  return r;
+});
+ipcMain.handle('ra:game', (_e, game) => retro.forGame(game));
 ipcMain.handle('game:clearCover', (_e, gamePath) => {
   gameMeta.clearCover(gamePath);
   return config;
