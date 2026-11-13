@@ -185,6 +185,10 @@ input:focus, select:focus { border-color: var(--accent); }
 
 /* ---- Modal / toasts ---- */
 .modal { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: grid; place-items: center; z-index: 10; }
+.ctx { position: fixed; z-index: 20; background: var(--bg-2); border: 1px solid var(--line); border-radius: 10px; padding: 4px; min-width: 280px; box-shadow: 0 8px 24px rgba(0,0,0,.45); }
+.ctx button { display: block; width: 100%; text-align: left; background: none; border: 0; color: var(--text); padding: 8px 12px; border-radius: 6px; font: inherit; cursor: pointer; }
+.ctx button:hover, .ctx button:focus { background: rgba(255,255,255,.08); outline: none; }
+.ctx hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
 .modal-box { background: var(--bg-2); border: 1px solid var(--line); border-radius: 12px; padding: 22px; width: 380px; }
 .modal-box h2 { margin: 0 0 14px; font-size: 17px; }
 #modal-choices { display: flex; flex-direction: column; gap: 8px; }

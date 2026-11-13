@@ -8,6 +8,7 @@ const { scanLibrary } = require('../lib/scanner');
 const { detectEmulators, buildCommand, launch } = require('../lib/emulators');
 const extras = require('../lib/extras');
 const { spawnSync } = require('child_process');
+const { createGameMeta } = require('../lib/gamemeta');
 const userdata = require('../lib/userdata');
 const installer = require('../lib/installer');
 const { PROFILES } = require('../lib/profiles');
@@ -300,6 +301,33 @@ test(async () => {
   assert.deepEqual(extras.missingDependencies(melon), []);
   assert.ok(!extras.missingDependencies(yuzu).some((m) => m.label === 'Firmware Switch'), 'Eden a son firmware');
 });
+
+// --- Nom et image personnalisés d'un jeu ---
+{
+  const covers = path.join(tmp, 'mes-covers');
+  const store3 = createStore(memoryAdapter(), {});
+  const meta = createGameMeta(store3, covers);
+  const rom = 'C:\\ROMs\\Zelda.sfc';
+  const img1 = path.join(tmp, 'a.png'); fs.writeFileSync(img1, 'png1');
+  const img2 = path.join(tmp, 'b.jpg'); fs.writeFileSync(img2, 'jpg2');
+
+  meta.setName(rom, '  Zelda : A Link to the Past  ');
+  assert.equal(store3.data.overrides[rom].name, 'Zelda : A Link to the Past', 'nom nettoyé');
+  meta.setCover(rom, img1);
+  const first = store3.data.overrides[rom].coverFile;
+  assert.ok(first.startsWith(covers) && fs.readFileSync(first, 'utf8') === 'png1', 'image copiée dans le dossier du launcher');
+  assert.ok(store3.data.overrides[rom].cover.startsWith('file:'));
+  meta.setCover(rom, img2);
+  assert.equal(fs.existsSync(first), false, "l'ancienne image est supprimée");
+  assert.throws(() => meta.setCover(rom, path.join(tmp, 'x.txt')), /Image non reconnue/);
+
+  meta.clearCover(rom);
+  assert.equal(store3.data.overrides[rom].cover, undefined);
+  assert.equal(fs.readdirSync(covers).length, 0, 'plus aucun fichier image');
+  meta.setName(rom, '');
+  assert.equal(store3.data.overrides[rom], undefined, 'plus aucune personnalisation : entrée supprimée');
+  assert.ok(fs.existsSync(img1), "l'image d'origine de l'utilisateur n'est jamais touchée");
+}
 
 // --- Vrai lancement avec cmd.exe comme "émulateur" ---
 (async () => {
