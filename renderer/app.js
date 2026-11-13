@@ -391,7 +391,7 @@ function renderEmuPane(group, found, missing = [], canImportHere = false) {
       catEntry ? el('button', { class: 'btn small', disabled: installs.busy.has(cat.id), onclick: () => installOne(cat.id) }, installs.busy.has(cat.id) ? 'En cours…' : 'Mettre à jour') : null) : null,
     ...missing.map((m) => el('div', { class: 'dep-warn' },
       el('strong', {}, `⚠ ${m.label} manquant`), ` — ${m.why}.`,
-      el('div', { class: 'dep-path' }, `À placer dans : ${m.dest}`),
+      el('div', { class: 'dep-path' }, m.how || `À placer dans : ${m.dest}`),
       el('button', { class: 'btn small', onclick: () => showView('extras') }, '📦 Ajouter depuis un dossier…'))),
     ...(canImportHere ? [state.importUI?.targetId === first.id
       ? importPanel(state.importUI)
@@ -569,18 +569,23 @@ const EX_STATUS = {
   same: ['', 'déjà présent'],
   exists: ['warn', '⚠ existe déjà (différent, non écrasé)'],
   'no-emulator': ['ko', '✗ émulateur absent'],
+  manual: ['warn', 'à installer depuis l\'émulateur'],
 };
 
 function renderExtras() {
   $('#ex-folder').textContent = ex.folder || '';
   const box = $('#ex-list');
   if (!ex.folder) return box.replaceChildren();
+  // Ce qui est déjà en place (identique) n'est pas affiché
+  const todo = ex.items.filter((i) => i.status !== 'same');
   if (!ex.items.length) {
     box.replaceChildren(el('div', { class: 'none' }, 'Aucun BIOS ni clé reconnu dans ce dossier.'));
+  } else if (!todo.length) {
+    box.replaceChildren(el('div', { class: 'none' }, `✓ Tout est déjà en place (${ex.items.length} fichier(s) déjà ajouté(s)).`));
   } else {
-    box.replaceChildren(...ex.items.map((it) => el('div', { class: 'ex-row' },
+    box.replaceChildren(...todo.map((it) => el('div', { class: 'ex-row' },
       el('span', { title: it.src }, `${it.name} · ${it.label}`),
-      el('span', { class: 'dest', title: it.dest || '' }, it.emulator ? `→ ${it.emulator} : ${it.dest}` : `→ ajoute d'abord ${it.wanted} dans les réglages`),
+      el('span', { class: 'dest', title: it.dest || '' }, it.status === 'manual' ? `→ ${it.emulator} : ${it.how}` : it.emulator ? `→ ${it.emulator} : ${it.dest}` : `→ ajoute d'abord ${it.wanted} dans les réglages`),
       el('span', { class: `status ${EX_STATUS[it.status][0]}` }, EX_STATUS[it.status][1]))));
   }
   $('#ex-apply').classList.toggle('hidden', !ex.items.some((i) => i.status === 'new'));
@@ -599,7 +604,12 @@ $('#ex-pick').onclick = async () => {
   if (p) scanExtras(p);
 };
 $('#ex-apply').onclick = async () => {
+  const btn = $('#ex-apply');
+  btn.disabled = true;
+  btn.textContent = 'Copie en cours… (un firmware peut prendre une minute)';
   const r = await api.applyExtras(ex.folder);
+  btn.disabled = false;
+  btn.textContent = 'Ajouter';
   if (!r.ok) return toast(r.error, 'error');
   if (r.copied.length) toast(`${r.copied.length} fichier(s) ajouté(s)`, 'ok', 6000);
   if (r.failed.length) toast(`Échec : ${r.failed.map((f) => `${f.name} (${f.error})`).join(', ')}`, 'error');

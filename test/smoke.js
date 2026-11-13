@@ -7,6 +7,7 @@ const assert = require('assert');
 const { scanLibrary } = require('../lib/scanner');
 const { detectEmulators, buildCommand, launch } = require('../lib/emulators');
 const extras = require('../lib/extras');
+const { spawnSync } = require('child_process');
 const userdata = require('../lib/userdata');
 const installer = require('../lib/installer');
 const { PROFILES } = require('../lib/profiles');
@@ -14,6 +15,8 @@ const { createStore, memoryAdapter } = require('../lib/store');
 const { createRegistry } = require('../lib/registry');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'launcher-test-'));
+const later = [];
+const test = (fn) => later.push(fn().catch((e) => { console.error(e); process.exit(1); }));
 const touch = (p) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, ''); };
 
 // --- ROMs ---
@@ -127,7 +130,7 @@ assert.deepEqual(installer.byId.retroarch.systems, ['nes', 'snes', 'n64', 'gb', 
 })().catch((e) => { console.error(e); process.exit(1); });
 
 // --- BIOS & clés : classement et copie vers les bons émulateurs ---
-{
+test(async () => {
   const x = path.join(tmp, 'extras');
   const put = (rel, size) => { const p = path.join(x, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, Buffer.alloc(size, 1)); };
   put('scph5501.bin', 512 * 1024);               // BIOS PS1
@@ -153,7 +156,7 @@ assert.deepEqual(installer.byId.retroarch.systems, ['nes', 'snes', 'n64', 'gb', 
   assert.equal(by['keys.txt'].dest, path.join(ex2, 'cemu', 'portable', 'keys.txt'), 'Cemu portable');
   assert.equal(by['aes_keys.txt'].dest, path.join(ex2, 'azahar', 'user', 'sysdata', 'aes_keys.txt'));
   assert.equal(by['dc_boot.bin'].status, 'no-emulator');
-  const res = extras.applyExtras(plan);
+  const res = await extras.applyExtras(plan);
   assert.equal(res.copied.length, 4);
   assert.ok(fs.existsSync(by['aes_keys.txt'].dest));
   const again = extras.planExtras(x, emus2);
@@ -170,7 +173,7 @@ assert.deepEqual(installer.byId.retroarch.systems, ['nes', 'snes', 'n64', 'gb', 
   assert.deepEqual(extras.missingDependencies({ name: 'Flycast', exe: path.join(ex2, 'absent', 'flycast.exe') }), [], 'exécutable introuvable : déjà signalé ailleurs');
   fs.rmSync(path.join(ex2, 'azahar', 'user'), { recursive: true });
   assert.equal(extras.missingDependencies(emus2[3])[0].label, 'Clés / fichiers système 3DS');
-}
+});
 
 // --- Émulateur ajouté à la main alors qu'il est déjà installé par le launcher ---
 {
@@ -249,6 +252,55 @@ assert.deepEqual(installer.byId.retroarch.systems, ['nes', 'snes', 'n64', 'gb', 
   assert.ok(!self.ok || !self.srcRoot.startsWith(path.join(base, 'neuf')), 'la destination n est jamais sa propre source');
 }
 
+// --- Firmware Switch + BIOS DS ---
+test(async () => {
+  const base = path.join(tmp, 'fw');
+  const put = (rel, size = 4) => { const p = path.join(base, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, Buffer.alloc(size, 7)); };
+  const emusDir = path.join(base, 'emus');
+  const yuzu = { name: 'Eden', exe: path.join(emusDir, 'eden', 'eden.exe') };
+  const ryu = { name: 'Ryujinx', exe: path.join(emusDir, 'ryu', 'Ryujinx.exe') };
+  const melon = { name: 'melonDS', exe: path.join(emusDir, 'melon', 'melonDS.exe') };
+  for (const e of [yuzu, ryu, melon]) put(path.relative(base, e.exe));
+
+  // 1) firmware en zip (créé avec 7-Zip)
+  put('src/zipcontent/aaaa.nca'); put('src/zipcontent/bbbb.cnmt.nca'); put('src/zipcontent/cccc.nca');
+  const sevenZip = require('7zip-bin').path7za;
+  const zip = path.join(base, 'src', 'Firmware 19.0.1.zip');
+  const z = spawnSync(sevenZip, ['a', zip, path.join(base, 'src', 'zipcontent', '*')], { cwd: path.join(base, 'src') });
+  assert.equal(z.status, 0, 'zip de test créé');
+  put('src/bios9.bin', 4096); put('src/firmware.bin', 262144);
+
+  const plan = extras.planExtras(path.join(base, 'src'), [yuzu, ryu, melon]);
+  const fwYuzu = plan.find((i) => i.rule === 'switch-firmware-yuzu');
+  assert.equal(fwYuzu.status, 'new');
+  assert.equal(fwYuzu.dest, path.join(emusDir, 'eden', 'user', 'nand', 'system', 'Contents', 'registered'));
+  assert.equal(plan.find((i) => i.rule === 'switch-firmware-ryujinx').status, 'manual', 'Ryujinx : installation depuis son menu');
+  assert.equal(plan.filter((i) => i.rule === 'nds-bios').length, 2, 'bios9.bin + firmware.bin vers melonDS');
+  assert.equal(fs.existsSync(fwYuzu.dest), false, "l'aperçu ne copie rien");
+
+  const res = await extras.applyExtras(plan);
+  assert.equal(res.failed.length, 0, JSON.stringify(res.failed));
+  assert.deepEqual(fs.readdirSync(fwYuzu.dest).sort(), ['aaaa.nca', 'bbbb.cnmt.nca', 'cccc.nca']);
+  assert.ok(fs.existsSync(path.join(emusDir, 'melon', 'firmware.bin')));
+  assert.equal(fs.existsSync(path.join(emusDir, 'ryu', 'portable')), false, 'Ryujinx : rien copié');
+
+  // 2) dossier de .nca (>= 50 fichiers)
+  for (let i = 0; i < 55; i++) put(`src2/Firmware/${i}.nca`);
+  const plan2 = extras.planExtras(path.join(base, 'src2'), [yuzu]);
+  const fw2 = plan2.filter((i) => i.rule === 'switch-firmware-yuzu');
+  assert.equal(fw2.length, 1);
+  assert.equal(fw2[0].kind, 'dir');
+  await extras.applyExtras(plan2);
+  assert.equal(fs.readdirSync(fwYuzu.dest).length, 3 + 55);
+  assert.equal(extras.planExtras(path.join(base, 'src2'), [yuzu]).find((i) => i.rule === 'switch-firmware-yuzu').status, 'same', 'déjà installé');
+
+  // 3) dépendances manquantes : Ryujinx sans firmware, melonDS jamais signalé
+  const miss = extras.missingDependencies(ryu);
+  assert.ok(miss.some((m) => m.label === 'Firmware Switch' && /Installer le firmware/.test(m.how)));
+  assert.deepEqual(extras.missingDependencies(melon), []);
+  assert.ok(!extras.missingDependencies(yuzu).some((m) => m.label === 'Firmware Switch'), 'Eden a son firmware');
+});
+
 // --- Vrai lancement avec cmd.exe comme "émulateur" ---
 (async () => {
   // Faux émulateur = node + petit script qui écrit l'argument reçu dans un fichier
@@ -263,6 +315,7 @@ assert.deepEqual(installer.byId.retroarch.systems, ['nes', 'snes', 'n64', 'gb', 
   await assert.rejects(launch(fake, path.join(tmp, 'absente.sfc')), /ROM introuvable/);
   await assert.rejects(launch({ ...fake, exe: 'C:\\nope\\x.exe' }, rom), /Émulateur introuvable/);
 
+  await Promise.all(later);
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log('\n✓ Tous les tests passent');
 })().catch((e) => { console.error(e); process.exit(1); });
