@@ -23,7 +23,8 @@ const state = {
   visible: [],
   selected: 0,
   launching: false,
-  view: 'library', // 'library' | 'decrypt' (les réglages s'ouvrent par-dessus)
+  view: 'library', // 'library' | 'game' | 'decrypt' | 'extras' (les réglages s'ouvrent par-dessus)
+  gamePath: null, // jeu affiché en grand (vue 'game')
   tab: 'general',
 };
 
@@ -47,6 +48,7 @@ async function rescan(silent = false) {
   if (!silent) toast(`Scan terminé : ${parts.join(' · ')}`, 'ok');
   renderNav();
   renderGrid();
+  if (state.view === 'game') renderGamePage();
 }
 
 /** Applique les noms et images personnalisés (clic droit) puis retrie par nom. */
@@ -65,7 +67,10 @@ function applyConfig(config) {
   decorateGames();
   renderNav();
   renderGrid();
+  if (state.view === 'game') renderGamePage();
 }
+
+const isFav = (g) => !!state.config.favorites?.[g.path];
 
 function stats(g) {
   return state.config.stats[g.path] || { plays: 0, last: 0 };
@@ -75,6 +80,7 @@ function computeVisible() {
   const q = state.search.trim().toLowerCase();
   let list = state.games;
   if (state.filter === 'recent') list = list.filter((g) => stats(g).last);
+  else if (state.filter === 'favorites') list = list.filter(isFav);
   else if (state.filter !== 'all') list = list.filter((g) => g.system === state.filter);
   if (q) list = list.filter((g) => g.name.toLowerCase().includes(q) || g.file.toLowerCase().includes(q));
   list = [...list];
@@ -92,12 +98,13 @@ function renderNav() {
   const recentCount = state.games.filter((g) => stats(g).last).length;
 
   const item = (id, label, count, color) =>
-    el('button', { class: `nav-item${state.view === 'library' && state.filter === id ? ' active' : ''}`, onclick: () => setFilter(id) },
+    el('button', { class: `nav-item${['library', 'game'].includes(state.view) && state.filter === id ? ' active' : ''}`, onclick: () => setFilter(id) },
       color ? el('span', { class: 'swatch', style: `background:${color}` }) : null,
       label,
       el('span', { class: 'count' }, String(count)));
 
   nav.append(item('all', '🎮 Tous les jeux', state.games.length));
+  nav.append(item('favorites', '⭐ Favoris', state.games.filter(isFav).length));
   nav.append(item('recent', '🕒 Récents', recentCount));
   nav.append(el('div', { class: 'nav-sep' }));
   for (const s of state.systems) if (counts[s.id]) nav.append(item(s.id, s.name, counts[s.id], s.color));
@@ -119,14 +126,13 @@ function cardFor(g, i) {
         el('span', { class: 'ph-sys' }, sys.name),
         el('span', { class: 'ph-name' }, g.name));
   return el('div', {
-    class: `card${i === state.selected ? ' selected' : ''}`,
+    class: `card${i === state.selected ? ' selected' : ''}${isFav(g) ? ' fav' : ''}`,
     title: g.file,
     'data-i': i,
-    onclick: () => select(i),
-    ondblclick: () => launchGame(g),
+    onclick: () => { select(i, false); openGame(g); },
     oncontextmenu: (e) => { e.preventDefault(); select(i, false); showCtx(g, e.clientX, e.clientY); },
   },
-    el('div', { class: 'cover' }, cover, el('div', { class: 'play', onclick: (e) => { e.stopPropagation(); launchGame(g); } }, '▶')),
+    el('div', { class: 'cover' }, cover, isFav(g) ? el('span', { class: 'fav-star', title: 'Favori' }, '⭐') : null, el('div', { class: 'play', onclick: (e) => { e.stopPropagation(); launchGame(g); } }, '▶')),
     el('div', { class: 'title' }, g.name),
     el('div', { class: 'meta' }, el('span', { class: 'swatch', style: `background:${sys.color}` }), sys.name));
 }
@@ -134,7 +140,7 @@ function cardFor(g, i) {
 function renderGrid() {
   state.visible = computeVisible();
   if (state.selected >= state.visible.length) state.selected = Math.max(0, state.visible.length - 1);
-  const title = state.filter === 'all' ? 'Tous les jeux' : state.filter === 'recent' ? 'Récents' : state.sysById[state.filter]?.name;
+  const title = state.filter === 'all' ? 'Tous les jeux' : state.filter === 'recent' ? 'Récents' : state.filter === 'favorites' ? 'Favoris' : state.sysById[state.filter]?.name;
   $('#lib-title').textContent = title || 'Jeux';
   const grid = $('#grid');
   grid.replaceChildren(...state.visible.map(cardFor));
@@ -156,6 +162,159 @@ function gridColumns() {
   return getComputedStyle($('#grid')).gridTemplateColumns.split(' ').length || 1;
 }
 
+// ---------- Page d'un jeu (clic gauche) ----------
+const gameByPath = (p) => state.games.find((g) => g.path === p);
+
+function openGame(game) {
+  if (state.view === 'library') state.gridScroll = $('#view-library').scrollTop;
+  state.gamePath = game.path;
+  showView('game');
+  $('#view-game').scrollTop = 0;
+  $('#view-game .gp-play')?.focus();
+}
+
+function closeGame() {
+  showView('library');
+  $('#view-library').scrollTop = state.gridScroll || 0;
+  const i = state.visible.findIndex((g) => g.path === state.gamePath);
+  if (i >= 0) select(i, false);
+  $('#grid').focus({ preventScroll: true });
+}
+
+/** Durée façon Steam : « 42 minutes », « 3,5 heures ». */
+function fmtDuration(ms) {
+  const min = Math.round((ms || 0) / 60000);
+  if (min < 1) return 'moins d’une minute';
+  if (min < 60) return `${min} minute${min > 1 ? 's' : ''}`;
+  const h = min / 60;
+  return `${h.toLocaleString('fr', { maximumFractionDigits: h < 10 ? 1 : 0 })} heure${h >= 2 ? 's' : ''}`;
+}
+
+function fmtDay(ts) {
+  if (!ts) return 'jamais';
+  const day = (t) => new Date(t).setHours(0, 0, 0, 0);
+  const diff = Math.round((day(Date.now()) - day(ts)) / 86400000);
+  if (diff === 0) return 'aujourd’hui';
+  if (diff === 1) return 'hier';
+  if (diff < 7) return `il y a ${diff} jours`;
+  return new Date(ts).toLocaleDateString('fr', { day: 'numeric', month: 'long', year: diff > 300 ? 'numeric' : undefined });
+}
+
+/** Émulateur qui lancera ce jeu, d'après les réglages. */
+function emulatorFor(game) {
+  const list = state.config.emulators.filter((e) => e.systems.includes(game.system));
+  const def = list.find((e) => e.id === state.config.defaults[game.system]);
+  if (def) return { emu: def, label: def.name, sub: list.length > 1 ? 'Émulateur par défaut pour cette console' : 'Seul émulateur pour cette console', list };
+  if (list.length === 1) return { emu: list[0], label: list[0].name, sub: 'Seul émulateur pour cette console', list };
+  if (list.length) return { emu: null, label: 'Choisi au lancement', sub: `${list.length} émulateurs possibles : ${list.map((e) => e.name).join(', ')}`, list };
+  return { emu: null, label: 'Aucun', sub: 'Aucun émulateur configuré pour cette console', list };
+}
+
+function coverEl(g, sys, cls = 'placeholder') {
+  return g.cover
+    ? el('img', { src: g.cover, alt: '' })
+    : el('div', { class: cls, style: `background:linear-gradient(160deg, ${sys.color}, #12141c)` },
+        el('span', { class: 'ph-sys' }, sys.name), el('span', { class: 'ph-name' }, g.name));
+}
+
+function renderGamePage() {
+  const page = $('#view-game');
+  const g = gameByPath(state.gamePath);
+  if (!g) return closeGame();
+  const sys = state.sysById[g.system] || { name: g.system, color: '#444' };
+  const st = stats(g);
+  const emu = emulatorFor(g);
+  const ext = (g.file.match(/\.[^.]+$/) || [''])[0].toUpperCase().slice(1);
+  const folder = g.path.slice(0, g.path.length - g.file.length).replace(/[\\/]$/, '');
+  const ctx = (e) => { e.preventDefault(); e.stopPropagation(); showCtx(g, e.clientX, e.clientY); };
+
+  // Temps de jeu de toute la console, pour la barre « part de ton temps »
+  const sysTime = state.games.filter((x) => x.system === g.system).reduce((t, x) => t + (stats(x).time || 0), 0);
+  const others = state.games
+    .filter((x) => x.system === g.system && x.path !== g.path)
+    .sort((a, b) => stats(b).last - stats(a).last || a.name.localeCompare(b.name, 'fr'));
+
+  const stat = (ico, k, v, title) => el('div', { class: 'gp-stat', title: title || '' },
+    el('span', { class: 'ico' }, ico), el('div', {}, el('div', { class: 'k' }, k), el('div', { class: 'v' }, v)));
+  const icon = (ico, title, fn) => el('button', { class: 'gp-icon', title, 'aria-label': title, onclick: fn }, ico);
+
+  const size = el('dd', {}, '…');
+  const activity = st.plays
+    ? [
+        el('div', { class: 'gp-activity' },
+          el('div', { class: 'big' }, String(st.plays)),
+          el('div', { class: 'txt' }, el('strong', {}, `Lancé ${st.plays} fois`), `Dernière session : ${fmtDay(st.last)}`)),
+        st.time ? el('div', { class: 'gp-activity' },
+          el('div', { class: 'txt', style: 'flex:1' },
+            el('strong', {}, `${fmtDuration(st.time)} de jeu`),
+            `${Math.round((st.time / (sysTime || st.time)) * 100)} % de ton temps de jeu sur ${sys.name}`,
+            el('div', { class: 'gp-progress' }, el('div', { style: `width:${(st.time / (sysTime || st.time)) * 100}%` })))) : null,
+      ]
+    : [el('div', { class: 'gp-activity' }, el('div', { class: 'big' }, '0'),
+        el('div', { class: 'txt' }, el('strong', {}, 'Pas encore joué'), 'Clique sur « Jouer » pour lancer ta première partie.'))];
+
+  page.replaceChildren(
+    el('div', { class: 'gp-hero', oncontextmenu: ctx },
+      el('div', { class: 'gp-hero-bg', style: g.cover ? `background-image:url("${g.cover}")` : `background:linear-gradient(135deg, ${sys.color}, #12141c 75%)` }),
+      el('button', { class: 'gp-back', onclick: closeGame, title: 'Retour (Échap)' }, '← Bibliothèque'),
+      el('span', { class: 'gp-tag' }, el('span', { class: 'swatch', style: `background:${sys.color}` }), sys.name),
+      el('div', { class: 'gp-hero-inner' },
+        el('div', { class: 'gp-poster' }, coverEl(g, sys)),
+        el('h1', { class: 'gp-title' }, g.name))),
+
+    el('div', { class: 'gp-bar' },
+      el('button', { class: 'gp-play', onclick: () => launchGame(g) }, el('span', { class: 'tri' }, '▶'), 'JOUER'),
+      stat('🕒', 'Dernière session', fmtDay(st.last)),
+      stat('⏱', 'Temps de jeu', st.time ? fmtDuration(st.time) : st.plays ? 'non mesuré' : '—',
+        st.plays && !st.time ? 'Le temps de jeu est mesuré à partir des prochaines parties' : ''),
+      stat('🎮', 'Émulateur', emu.label, emu.sub),
+      el('div', { class: 'gp-tools' },
+        icon('⚙', "Modifier les paramètres dans l'émulateur", () => openGameEmulator(g)),
+        icon('📂', "Afficher dans l'explorateur", () => api.revealGame(g.path)),
+        icon('⋯', 'Plus d’options', (e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); showCtx(g, r.right - 280, r.bottom + 6); }))),
+
+    el('div', { class: 'gp-body' },
+      el('div', {},
+        el('section', { class: 'gp-section' }, el('h2', { class: 'gp-h' }, 'Activité'), el('div', { class: 'gp-box' }, ...activity)),
+        el('section', { class: 'gp-section' }, el('h2', { class: 'gp-h' }, 'Informations'),
+          el('dl', { class: 'gp-box gp-info' },
+            el('dt', {}, 'Console'), el('dd', {}, sys.name),
+            el('dt', {}, 'Fichier'), el('dd', {}, g.file),
+            el('dt', {}, 'Format'), el('dd', {}, ext || '—'),
+            el('dt', {}, 'Taille sur le disque'), size,
+            el('dt', {}, 'Dossier'), el('dd', {}, folder),
+            g.name !== g.origName ? [el('dt', {}, "Nom d'origine"), el('dd', {}, g.origName)] : null))),
+      el('aside', {},
+        el('section', { class: 'gp-section' }, el('h2', { class: 'gp-h' }, 'Émulateur'),
+          el('div', { class: 'gp-box gp-emu' },
+            el('span', { class: 'name' }, emu.label),
+            el('button', { class: 'btn small', onclick: () => {
+              state.tab = (emu.emu || emu.list[0])?.id || 'general';
+              showView('settings');
+            } }, emu.list.length ? 'Réglages' : 'Ajouter'),
+            el('span', { class: 'sub' }, emu.sub))),
+        others.length ? el('section', { class: 'gp-section' },
+          el('h2', { class: 'gp-h' }, `Autres jeux ${sys.name}`),
+          el('div', { class: 'gp-box' },
+            el('div', { class: 'gp-others' }, others.slice(0, 12).map((o) => el('button', { class: 'gp-other', title: o.name, onclick: () => openGame(o) },
+              o.cover ? el('img', { src: o.cover, alt: o.name, loading: 'lazy' })
+                : el('span', { class: 'ph', style: `background:linear-gradient(160deg, ${sys.color}, #12141c)` }, o.name)))),
+            el('div', { class: 'gp-more' },
+              `${others.length + 1} jeux sur cette console · `,
+              el('button', { onclick: () => setFilter(g.system) }, 'Tout voir')))) : null)));
+
+  api.gameInfo(g.path).then((info) => {
+    if (state.gamePath !== g.path) return;
+    size.textContent = !info.exists ? 'Fichier introuvable' : info.size == null ? '—' : info.size >= 1073741824 ? fmtGo(info.size) : fmtSize(info.size);
+    size.classList.toggle('missing', !info.exists);
+  });
+}
+
+api.onGameExited(({ path: p, stats: s }) => {
+  if (s) state.config.stats[p] = s;
+  if (state.view === 'game' && state.gamePath === p) renderGamePage();
+});
+
 // ---------- Menu clic droit d'un jeu ----------
 const hideCtx = () => $('#ctx').classList.add('hidden');
 
@@ -163,13 +322,17 @@ function showCtx(game, x, y) {
   const ov = state.config.overrides?.[game.path] || {};
   const item = (label, fn) => el('button', { role: 'menuitem', onclick: () => { hideCtx(); fn(); } }, label);
   const menu = $('#ctx');
-  menu.replaceChildren(
+  // replaceChildren écrirait « null » pour les entrées absentes : on les retire d'abord
+  menu.replaceChildren(...[
+    item(isFav(game) ? '☆ Retirer des favoris' : '⭐ Ajouter aux favoris', () => toggleFavorite(game)),
     item('✏ Modifier le nom', () => renameGame(game)),
     item("🖼 Modifier l'image", () => pickCover(game)),
     item("⚙ Modifier les paramètres dans l'émulateur", () => openGameEmulator(game)),
+    game.system === 'wiiu' ? item('🎨 Ouvrir les packs graphiques', () => openGameEmulator(game, undefined, true)) : null,
     ov.name || ov.cover ? el('hr') : null,
     ov.name ? item("↺ Rétablir le nom d'origine", async () => applyConfig(await api.setGameName(game.path, ''))) : null,
-    ov.cover ? item("↺ Rétablir l'image d'origine", async () => applyConfig(await api.clearGameCover(game.path))) : null);
+    ov.cover ? item("↺ Rétablir l'image d'origine", async () => applyConfig(await api.clearGameCover(game.path))) : null,
+  ].filter(Boolean));
   menu.classList.remove('hidden');
   const r = menu.getBoundingClientRect();
   menu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - r.width - 8))}px`;
@@ -179,6 +342,9 @@ function showCtx(game, x, y) {
 document.addEventListener('click', hideCtx);
 window.addEventListener('blur', hideCtx);
 $('#grid').addEventListener('scroll', hideCtx);
+$('#view-game').addEventListener('scroll', hideCtx, { passive: true });
+// Bouton « précédent » de la souris : retour à la bibliothèque
+window.addEventListener('mouseup', (e) => { if (e.button === 3 && state.view === 'game' && !inSettings()) { e.preventDefault(); closeGame(); } });
 
 function askName(current) {
   return new Promise((resolve) => {
@@ -195,6 +361,10 @@ function askName(current) {
   });
 }
 
+async function toggleFavorite(game) {
+  applyConfig(await api.setFavorite(game.path, !isFav(game)));
+}
+
 async function renameGame(game) {
   const name = await askName(game.name);
   if (name === null) return;
@@ -209,20 +379,39 @@ async function pickCover(game) {
   toast(`Image de « ${game.name} » modifiée`, 'ok');
 }
 
-async function openGameEmulator(game, emulatorId) {
-  const r = await api.openGameEmulator(game, emulatorId);
+/**
+ * Ajoute le jeu à la liste de son émulateur puis ouvre celui-ci.
+ * graphicPacks (Cemu) : indique comment ouvrir les packs graphiques du jeu au lieu de son profil.
+ */
+async function openGameEmulator(game, emulatorId, graphicPacks = false) {
+  const r = await api.openGameEmulator(game, emulatorId, graphicPacks);
   if (r.choose) {
     const choice = await chooseEmulator(r.systemName, r.choose);
-    return choice ? openGameEmulator(game, choice.id) : undefined;
+    return choice ? openGameEmulator(game, choice.id, graphicPacks) : undefined;
   }
-  if (!r.ok) return toast(r.error, 'error');
-  toast(`${r.emulator} ouvert : retrouve « ${game.name} » dans sa liste (clic droit → propriétés / réglages du jeu).`, 'ok', 8000);
+  if (!r.ok) return toast(r.error, 'error', 8000);
+  const { status, hint, error } = r.list || {};
+  const where = graphicPacks ? 'clic droit sur le jeu → Modifier les packs graphiques' : hint;
+  const name = `« ${game.name} »`;
+  if (status === 'added' || status === 'present') {
+    const noPacks = graphicPacks && !r.graphicPacks?.installed
+      ? ' Aucun pack installé pour l\'instant : Options → Packs graphiques → « Télécharger les derniers packs de la communauté ».' : '';
+    return toast(`${r.emulator} ouvert : ${name} ${status === 'added' ? 'a été ajouté à' : 'est dans'} sa liste. ${capital(where)}.${noPacks}`, 'ok', 10000);
+  }
+  if (status === 'noconfig') {
+    return toast(`${r.emulator} n'a encore jamais été configuré : termine sa configuration, ferme-le, puis refais cette action pour y ajouter ${name}.`, 'info', 10000);
+  }
+  if (status === 'error') return toast(`${r.emulator} ouvert, mais ${name} n'a pas pu être ajouté à sa liste : ${error}`, 'error', 10000);
+  toast(`${r.emulator} ouvert (il n'a pas de liste de jeux : ses réglages s'appliquent à tous les jeux).`, 'ok', 8000);
 }
+const capital = (s) => (s ? s[0].toUpperCase() + s.slice(1) : '');
 
 // ---------- Lancement ----------
 async function launchGame(game, emulatorId, remember) {
   if (state.launching) return;
   state.launching = true;
+  const playBtn = $('#view-game .gp-play');
+  if (playBtn) playBtn.disabled = true;
   try {
     const res = await api.launch(game, emulatorId, remember);
     if (res.choose) {
@@ -237,8 +426,10 @@ async function launchGame(game, emulatorId, remember) {
     const card = document.querySelector(`.card[data-i="${state.visible.indexOf(game)}"]`);
     card?.classList.add('launching');
     renderNav();
+    if (state.view === 'game') renderGamePage();
   } finally {
     state.launching = false;
+    if (playBtn?.isConnected) playBtn.disabled = false;
   }
 }
 
@@ -779,6 +970,7 @@ $('#dec-run').onclick = runDecrypt;
 function showView(name) {
   if (name !== 'settings') state.view = name;
   $('#view-library').classList.toggle('hidden', state.view !== 'library');
+  $('#view-game').classList.toggle('hidden', state.view !== 'game');
   $('#view-decrypt').classList.toggle('hidden', state.view !== 'decrypt');
   $('#view-extras').classList.toggle('hidden', state.view !== 'extras');
   $('#view-settings').classList.toggle('hidden', name !== 'settings');
@@ -786,6 +978,7 @@ function showView(name) {
   $('#btn-decrypt').classList.toggle('active', state.view === 'decrypt' && name !== 'settings');
   $('#btn-extras').classList.toggle('active', state.view === 'extras' && name !== 'settings');
   if (name === 'settings') renderSettings();
+  if (name === 'game') renderGamePage();
   if (name === 'decrypt') renderDecrypt();
   if (name === 'extras') { if (ex.folder) scanExtras(ex.folder); else renderExtras(); }
   renderNav();
@@ -798,7 +991,7 @@ function move(dx, dy) {
   select(state.selected + dx + dy * gridColumns());
 }
 function cycleSystem(dir) {
-  const ids = ['all', 'recent', ...state.systems.filter((s) => state.games.some((g) => g.system === s.id)).map((s) => s.id)];
+  const ids = ['all', 'favorites', 'recent', ...state.systems.filter((s) => state.games.some((g) => g.system === s.id)).map((s) => s.id)];
   const i = ids.indexOf(state.filter);
   setFilter(ids[(i + dir + ids.length) % ids.length]);
 }
@@ -811,10 +1004,17 @@ document.addEventListener('keydown', (e) => {
     if (!$('#modal').classList.contains('hidden')) return $('#modal-cancel').click();
     if (inSettings()) return endSettings();
     if (typing) { e.target.blur(); return; }
+    if (state.view === 'game') return closeGame();
+  }
+  if (state.view === 'game' && !inSettings() && !typing && $('#modal').classList.contains('hidden') && $('#rename-modal').classList.contains('hidden')) {
+    if (e.key === 'Backspace') { e.preventDefault(); return closeGame(); }
+    if (e.key === 'Enter' && !e.target.matches('button')) { e.preventDefault(); return launchGame(gameByPath(state.gamePath)); }
+    return;
   }
   if (inSettings() || state.view !== 'library') return;
   if (e.key === '/' && !typing) { e.preventDefault(); $('#search').focus(); return; }
   if (typing && e.target.id !== 'search') return;
+  if ((e.key === 'f' || e.key === 'F') && !typing && !e.ctrlKey && !e.metaKey && state.visible[state.selected]) { toggleFavorite(state.visible[state.selected]); return; }
   const map = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
   if (map[e.key] && !(typing && ['ArrowLeft', 'ArrowRight'].includes(e.key))) {
     e.preventDefault();
@@ -848,8 +1048,12 @@ function pollGamepad(t) {
     if (pressed(0)) {
       if (!$('#modal').classList.contains('hidden')) $('#modal-choices button')?.click();
       else if (!inSettings() && state.view === 'library' && state.visible[state.selected]) launchGame(state.visible[state.selected]);
+      else if (!inSettings() && state.view === 'game') launchGame(gameByPath(state.gamePath));
     }
-    if (pressed(1) && !$('#modal').classList.contains('hidden')) $('#modal-cancel').click();
+    if (pressed(1)) {
+      if (!$('#modal').classList.contains('hidden')) $('#modal-cancel').click();
+      else if (!inSettings() && state.view === 'game') closeGame();
+    }
     if (pressed(4)) cycleSystem(-1);
     if (pressed(5)) cycleSystem(1);
     pad.prev = Object.fromEntries(gp.buttons.map((x, i) => [i, x.pressed]));

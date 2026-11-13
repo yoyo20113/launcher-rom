@@ -249,3 +249,101 @@ input:focus, select:focus { border-color: var(--accent); }
 #dec-keys { max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #dec-progress { margin-bottom: 14px; }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
+
+/* ---- Page d'un jeu (inspirée de la bibliothèque Steam) ---- */
+.game-view { --play: #5ba32b; --play-2: #75c13a; background: var(--bg); }
+.gp-hero {
+  position: relative; flex-shrink: 0; height: clamp(260px, 42vh, 440px); overflow: hidden;
+  display: flex; align-items: flex-end; background: var(--bg-3);
+}
+.gp-hero-bg {
+  position: absolute; inset: -40px; background-size: cover; background-position: center 30%;
+  filter: blur(26px) saturate(1.25) brightness(.62); transform: scale(1.08);
+}
+.gp-hero::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(180deg, rgba(16,18,24,.15) 0%, rgba(16,18,24,0) 35%, rgba(16,18,24,.75) 82%, var(--bg) 100%);
+}
+.gp-back {
+  position: absolute; top: 14px; left: 18px; z-index: 2; border: 0; border-radius: 6px; cursor: pointer;
+  background: rgba(0,0,0,.45); color: var(--text); font: inherit; font-size: 13px; padding: 6px 12px; backdrop-filter: blur(6px);
+}
+.gp-back:hover { background: rgba(0,0,0,.7); }
+.gp-tag {
+  position: absolute; top: 16px; right: 18px; z-index: 2; font-size: 11px; font-weight: 700; letter-spacing: .08em;
+  text-transform: uppercase; padding: 3px 8px; border-radius: 3px; background: rgba(0,0,0,.5); color: #dfe3ee;
+  display: flex; align-items: center; gap: 6px;
+}
+.gp-tag .swatch { width: 8px; height: 8px; border-radius: 2px; }
+.gp-hero-inner { position: relative; z-index: 1; display: flex; align-items: flex-end; gap: 26px; padding: 58px 32px 26px; width: 100%; height: 100%; }
+.gp-poster {
+  height: 100%; max-height: 260px; aspect-ratio: 3 / 4; border-radius: 8px; overflow: hidden; flex-shrink: 0;
+  box-shadow: 0 18px 40px rgba(0,0,0,.65), 0 0 0 1px rgba(255,255,255,.08); background: var(--bg-3); position: relative;
+}
+.gp-poster img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.gp-poster .placeholder { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 12px; font-weight: 700; }
+.gp-title {
+  margin: 0; font-size: clamp(30px, 4.6vw, 58px); font-weight: 800; line-height: 1.02; letter-spacing: -.01em;
+  text-shadow: 0 3px 18px rgba(0,0,0,.75), 0 1px 2px rgba(0,0,0,.8); word-break: break-word; user-select: text;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+
+.gp-bar {
+  display: flex; align-items: center; gap: 30px; flex-wrap: wrap; margin: 0 32px; padding: 14px 18px;
+  background: linear-gradient(90deg, rgba(30,34,48,.95), rgba(22,25,34,.9)); border-radius: 4px;
+}
+.gp-play {
+  display: inline-flex; align-items: center; gap: 12px; border: 0; border-radius: 3px; cursor: pointer;
+  background: linear-gradient(90deg, var(--play-2), var(--play)); color: #fff; font: inherit;
+  font-size: 19px; font-weight: 600; letter-spacing: .04em; padding: 11px 34px 11px 26px;
+  box-shadow: 0 2px 10px rgba(91,163,43,.35); transition: filter .12s, transform .12s;
+}
+.gp-play:hover, .gp-play:focus-visible { filter: brightness(1.12); outline: none; }
+.gp-play:active { transform: translateY(1px); }
+.gp-play .tri { font-size: 15px; }
+.gp-play:disabled { filter: grayscale(.7) brightness(.8); cursor: wait; }
+.gp-stat { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.gp-stat .ico { font-size: 20px; opacity: .55; }
+.gp-stat .k { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: #b8bfd1; }
+.gp-stat .v { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+.gp-tools { margin-left: auto; display: flex; gap: 8px; }
+.gp-icon {
+  width: 34px; height: 34px; border-radius: 50%; border: 0; cursor: pointer; font-size: 15px;
+  background: rgba(255,255,255,.08); color: #c9cfdd; display: grid; place-items: center;
+}
+.gp-icon:hover { background: rgba(255,255,255,.18); color: #fff; }
+
+.gp-body { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 28px; padding: 22px 32px 48px; align-items: start; }
+@media (max-width: 1000px) { .gp-body { grid-template-columns: minmax(0, 1fr); } }
+.gp-h { font-size: 12px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: #b8bfd1; margin: 0 0 10px; }
+.gp-section + .gp-section { margin-top: 26px; }
+.gp-box { background: linear-gradient(180deg, rgba(30,34,48,.9), rgba(22,25,34,.9)); border-radius: 4px; padding: 14px 16px; }
+.gp-activity { display: flex; gap: 14px; align-items: center; }
+.gp-activity + .gp-activity { margin-top: 12px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,.05); }
+.gp-activity .big { font-size: 26px; font-weight: 700; color: var(--accent-2); min-width: 68px; text-align: center; }
+.gp-activity .txt { color: var(--muted); font-size: 13px; }
+.gp-activity .txt strong { color: var(--text); font-weight: 600; display: block; font-size: 14px; }
+.gp-progress { height: 6px; border-radius: 3px; background: rgba(0,0,0,.35); overflow: hidden; margin-top: 8px; }
+.gp-progress > div { height: 100%; background: linear-gradient(90deg, #1a9fff, var(--accent-2)); }
+.gp-info { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 9px 14px; font-size: 13px; }
+.gp-info dt { color: var(--muted); }
+.gp-info dd { margin: 0; overflow-wrap: anywhere; user-select: text; }
+.gp-info dd.missing { color: var(--danger); }
+.gp-emu { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.gp-emu .name { font-weight: 600; }
+.gp-emu .sub { color: var(--muted); font-size: 12px; width: 100%; }
+.gp-emu .btn { margin-left: auto; }
+.gp-others { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.gp-other {
+  aspect-ratio: 3 / 4; border-radius: 4px; overflow: hidden; cursor: pointer; position: relative; background: var(--bg-3);
+  border: 2px solid transparent; padding: 0; transition: border-color .12s, transform .12s;
+}
+.gp-other:hover, .gp-other:focus-visible { border-color: var(--accent); transform: translateY(-2px); outline: none; }
+.gp-other img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.gp-other .ph { position: absolute; inset: 0; padding: 6px; font-size: 10px; font-weight: 700; color: #fff; text-align: left; line-height: 1.15; overflow: hidden; }
+.gp-more { color: var(--muted); font-size: 12px; margin-top: 10px; text-align: right; }
+.gp-more button { border: 0; background: none; color: var(--accent-2); cursor: pointer; font: inherit; padding: 0; }
+.gp-more button:hover { text-decoration: underline; }
+
+/* Favoris */
+.card .fav-star { position: absolute; top: 6px; right: 6px; font-size: 16px; line-height: 1; filter: drop-shadow(0 1px 3px rgba(0,0,0,.8)); pointer-events: none; }
