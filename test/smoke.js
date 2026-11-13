@@ -6,6 +6,10 @@ const path = require('path');
 const assert = require('assert');
 const { scanLibrary } = require('../lib/scanner');
 const { detectEmulators, buildCommand, launch } = require('../lib/emulators');
+const installer = require('../lib/installer');
+const { PROFILES } = require('../lib/profiles');
+const { createStore, memoryAdapter } = require('../lib/store');
+const { createRegistry } = require('../lib/registry');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'launcher-test-'));
 const touch = (p) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, ''); };
@@ -64,6 +68,61 @@ const ra = found.find((e) => e.name === 'RetroArch (snes9x)');
 const rom = games.find((g) => g.system === 'snes').path;
 const cmd = buildCommand(ra, rom);
 assert.deepEqual(cmd.args, ['-L', path.join(emus, 'RetroArch') + '\\cores\\snes9x_libretro.dll', '-f', rom]);
+
+// --- Registre d'émulateurs (stockage en mémoire) ---
+{
+  const adapter = memoryAdapter();
+  const store = createStore(adapter, { emulators: [], defaults: {}, stats: {}, romFolders: ['x'] });
+  const reg = createRegistry(store);
+  assert.equal(reg.addDetected(found).length, 5);
+  assert.equal(reg.addDetected(found).length, 0, 'pas de doublon');
+  assert.equal(adapter.saved.emulators.length, 5, 'persisté');
+  assert.deepEqual(adapter.saved.romFolders, ['x'], 'les autres clés sont conservées');
+
+  assert.match(reg.resolveForLaunch('n64').error, /Aucun émulateur/);
+  assert.equal(reg.resolveForLaunch('ps2').emulator.name, 'PCSX2', 'candidat unique');
+
+  const extra = reg.addBlank();
+  reg.update(extra.id, { name: 'PCSX2 bis', systems: ['ps2'] });
+  const ask = reg.resolveForLaunch('ps2');
+  assert.deepEqual(ask.choose.map((c) => c.name).sort(), ['PCSX2', 'PCSX2 bis'], 'plusieurs candidats : demander');
+  assert.equal(reg.resolveForLaunch('ps2', extra.id, true).emulator.id, extra.id);
+  assert.equal(reg.resolveForLaunch('ps2').emulator.id, extra.id, 'défaut mémorisé');
+  reg.remove(extra.id);
+  assert.equal(reg.resolveForLaunch('ps2').emulator.name, 'PCSX2', 'défaut supprimé avec son émulateur');
+
+  reg.recordPlay('a.iso'); reg.recordPlay('a.iso');
+  assert.equal(adapter.saved.stats['a.iso'].plays, 2);
+}
+
+// --- Profils d'émulateurs : détection et catalogue viennent de la même table ---
+for (const c of installer.CATALOG) {
+  assert.ok(c.systems.length, `${c.id} : au moins une console`);
+  assert.ok(PROFILES.some((p) => p.id === c.id && p.exe), `${c.id} : un profil avec exécutable`);
+}
+assert.deepEqual(installer.byId.retroarch.systems, ['nes', 'snes', 'n64', 'gb', 'gbc', 'gba', 'megadrive', 'mastersystem', 'gamegear', 'arcade']);
+
+// --- Sources de release (faux getJson : aucun accès réseau) ---
+(async () => {
+  const fake = async (url) => {
+    if (url.includes('PCSX2/pcsx2')) return { tag_name: 'v2.0.1', assets: [{ name: 'pcsx2-v2.0.1-windows-x64-Qt.7z', id: 7, browser_download_url: 'http://x/pcsx2.7z' }] };
+    if (url.includes('stenzek/duckstation')) return { tag_name: 'latest', published_at: '2026-01-02T00:00:00Z', assets: [{ name: 'duckstation-windows-x64-release.zip', id: 9, updated_at: '2026-03-04T00:00:00Z', browser_download_url: 'http://x/ds.zip' }] };
+    if (url.includes('libretro/RetroArch')) return { tag_name: 'v1.19.0' };
+    if (url.includes('dolphin-emu.org')) return { shortrev: '2412', hash: 'abc', artifacts: [{ system: 'Windows x64', url: 'http://x/dolphin-x64.7z' }] };
+    throw new Error('url inattendue : ' + url);
+  };
+  const pcsx2 = await installer.resolveDownloads(installer.byId.pcsx2, fake);
+  assert.equal(pcsx2.version, 'v2.0.1');
+  assert.equal(pcsx2.files[0].url, 'http://x/pcsx2.7z');
+  const ds = await installer.resolveDownloads(installer.byId.duckstation, fake);
+  assert.equal(ds.version, '2026-03-04', 'tag « latest » : on affiche la date');
+  assert.equal(ds.build, 'latest#9');
+  const ra = await installer.resolveDownloads(installer.byId.retroarch, fake);
+  assert.equal(ra.files.length, 1 + 7, 'RetroArch + 7 cœurs');
+  assert.equal((await installer.latestVersion('dolphin', fake)).version, '2412');
+  assert.ok(installer.isUpToDate({ build: 'latest#9' }, ds));
+  assert.ok(!installer.isUpToDate({ build: 'latest#8' }, ds));
+})().catch((e) => { console.error(e); process.exit(1); });
 
 // --- Vrai lancement avec cmd.exe comme "émulateur" ---
 (async () => {

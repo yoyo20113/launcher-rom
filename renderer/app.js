@@ -176,14 +176,6 @@ function chooseEmulator(systemName, choices) {
 }
 
 // ---------- Réglages ----------
-let saveTimer;
-function saveSoon(partial) {
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(async () => {
-    state.config = await api.saveConfig(partial());
-  }, 300);
-}
-
 function systemSelect(value, onchange) {
   return el('select', { onchange: (e) => onchange(e.target.value) },
     el('option', { value: 'auto', selected: value === 'auto' }, 'Console : automatique'),
@@ -253,19 +245,18 @@ async function renderEmulators() {
 function renderEmuPane(group, found) {
   const pane = $('#pane-emu');
   const emus = state.config.emulators;
-  const persist = () => saveSoon(() => ({ emulators: emus }));
+  const edit = async (id, patch) => { state.config = await api.updateEmulator(id, patch); };
   const first = group[0];
 
   const cards = group.map((emu) => {
-    const exeInput = el('input', { value: emu.exe, placeholder: 'C:\\Emulateurs\\…\\emulateur.exe', oninput: (e) => { emu.exe = e.target.value; persist(); } });
+    const exeInput = el('input', { value: emu.exe, placeholder: 'C:\\Emulateurs\\…\\emulateur.exe', oninput: (e) => edit(emu.id, { exe: e.target.value }) });
     const chips = el('div', { class: 'chips' }, state.systems.map((s) => {
       const on = emu.systems.includes(s.id);
       return el('button', {
         class: `chip${on ? ' on' : ''}`,
         style: on ? `background:${s.color}` : '',
         onclick: async () => {
-          emu.systems = on ? emu.systems.filter((x) => x !== s.id) : [...emu.systems, s.id];
-          state.config = await api.saveConfig({ emulators: emus });
+          state.config = await api.updateEmulator(emu.id, { systems: on ? emu.systems.filter((x) => x !== s.id) : [...emu.systems, s.id] });
           renderEmulators();
         },
       }, s.name);
@@ -273,14 +264,13 @@ function renderEmuPane(group, found) {
     return el('div', { class: 'emu' },
       el('div', { class: 'emu-head' },
         el('input', { class: 'name', value: emu.name, oninput: (e) => {
-          emu.name = e.target.value;
-          persist();
+          emu.name = e.target.value; // aperçu local de l'onglet
+          edit(emu.id, { name: e.target.value });
           const t = document.querySelector(`.tab[data-emu="${first.id}"] .lbl`);
           if (t) t.textContent = groupLabel(group);
         } }),
         el('button', { class: 'btn small danger', onclick: async () => {
-          emus.splice(emus.indexOf(emu), 1);
-          state.config = await api.saveConfig({ emulators: emus });
+          state.config = await api.removeEmulator(emu.id);
           renderEmulators();
         } }, 'Supprimer')),
       el('div', { class: 'emu-grid' },
@@ -288,12 +278,11 @@ function renderEmuPane(group, found) {
         el('button', { class: 'btn small', onclick: async () => {
           const p = await api.pickExe();
           if (!p) return;
-          emu.exe = p;
-          state.config = await api.saveConfig({ emulators: emus });
+          state.config = await api.updateEmulator(emu.id, { exe: p });
           renderEmulators();
         } }, 'Parcourir…'),
         el('label', {}, 'Arguments'),
-        el('input', { value: emu.args, oninput: (e) => { emu.args = e.target.value; persist(); } }),
+        el('input', { value: emu.args, oninput: (e) => edit(emu.id, { args: e.target.value }) }),
         el('span', {}),
         el('label', {}, 'Consoles'), chips));
   });
@@ -311,9 +300,7 @@ function renderEmuPane(group, found) {
     .map(({ s, list }) => el('div', { class: 'default-row' },
       el('span', {}, s.name),
       el('select', { onchange: async (e) => {
-        const d = { ...state.config.defaults };
-        if (e.target.value) d[s.id] = e.target.value; else delete d[s.id];
-        state.config = await api.saveConfig({ defaults: d });
+        state.config = await api.setDefault(s.id, e.target.value);
       } },
         el('option', { value: '' }, 'Demander à chaque fois'),
         list.map((e) => el('option', { value: e.id, selected: state.config.defaults[s.id] === e.id }, e.name)))));
@@ -657,10 +644,9 @@ $('#btn-detect').onclick = async () => {
 };
 
 $('#btn-add-emu').onclick = async () => {
-  const emu = await api.newEmulator();
-  state.config.emulators.push(emu);
-  state.tab = emu.id;
-  state.config = await api.saveConfig({ emulators: state.config.emulators });
+  const { emulator, config } = await api.newEmulator();
+  state.config = config;
+  state.tab = emulator.id;
   await renderEmulators();
 };
 

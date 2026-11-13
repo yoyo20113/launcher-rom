@@ -3,7 +3,9 @@ const fs = require('fs');
 const path = require('path');
 const { SYSTEMS, byId } = require('./lib/systems');
 const { scanLibrary } = require('./lib/scanner');
-const { detectEmulators, launch, newId, PRESETS } = require('./lib/emulators');
+const { detectEmulators, launch, PRESETS } = require('./lib/emulators');
+const { createStore, fileAdapter } = require('./lib/store');
+const { createRegistry } = require('./lib/registry');
 const installer = require('./lib/installer');
 const decrypt3ds = require('./lib/decrypt3ds');
 
@@ -17,20 +19,10 @@ const DEFAULT_CONFIG = {
   installRoot: path.join(app.getPath('userData'), 'emulateurs'),
 };
 
-function loadConfig() {
-  try {
-    return { ...DEFAULT_CONFIG, ...JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8')) };
-  } catch {
-    return structuredClone(DEFAULT_CONFIG);
-  }
-}
-
-let config = loadConfig();
-
-function saveConfig() {
-  fs.mkdirSync(path.dirname(CONFIG_PATH), { recursive: true });
-  fs.writeFileSync(CONFIG_PATH, JSON.stringify(config, null, 2), 'utf8');
-}
+const store = createStore(fileAdapter(CONFIG_PATH), DEFAULT_CONFIG);
+const config = store.data; // objet vivant, partagé avec le registre
+const registry = createRegistry(store);
+const saveConfig = () => store.update({});
 
 let win;
 function createWindow() {
@@ -63,9 +55,23 @@ ipcMain.handle('app:init', () => ({
   configPath: CONFIG_PATH,
 }));
 
+// Les émulateurs, défauts et stats passent par le registre ; ici seulement les réglages simples.
 ipcMain.handle('config:save', (_e, partial) => {
-  config = { ...config, ...partial };
-  saveConfig();
+  const { romFolders, installRoot } = partial || {};
+  store.update({ ...(romFolders && { romFolders }), ...(installRoot && { installRoot }) });
+  return config;
+});
+
+ipcMain.handle('registry:update', (_e, id, patch) => {
+  registry.update(id, patch, { defer: true });
+  return config;
+});
+ipcMain.handle('registry:remove', (_e, id) => {
+  registry.remove(id);
+  return config;
+});
+ipcMain.handle('registry:setDefault', (_e, system, id) => {
+  registry.setDefault(system, id);
   return config;
 });
 
@@ -88,11 +94,7 @@ ipcMain.handle('dialog:exe', async () => {
 });
 
 ipcMain.handle('emulators:detect', (_e, folder) => {
-  const found = detectEmulators(folder);
-  const known = new Set(config.emulators.map((e) => `${e.exe.toLowerCase()}|${e.args}`));
-  const added = found.filter((e) => !known.has(`${e.exe.toLowerCase()}|${e.args}`));
-  config.emulators.push(...added);
-  saveConfig();
+  const added = registry.addDetected(detectEmulators(folder));
   return { added, config };
 });
 
@@ -131,11 +133,8 @@ ipcMain.handle('catalog:install', async (e, id) => {
     const { version, build, dir, emulators } = await installer.install(id, config.installRoot, send);
     latestCache.set(id, { at: Date.now(), latest: { version, build } });
     if (!emulators.length) throw new Error("L'archive a été extraite mais aucun exécutable reconnu n'a été trouvé.");
-    const known = new Set(config.emulators.map((x) => `${x.exe.toLowerCase()}|${x.args}`));
-    const added = emulators.filter((x) => !known.has(`${x.exe.toLowerCase()}|${x.args}`));
-    config.emulators.push(...added);
-    config.installed = { ...config.installed, [id]: { version, build, dir, date: Date.now() } };
-    saveConfig();
+    const added = registry.addDetected(emulators);
+    store.update({ installed: { ...config.installed, [id]: { version, build, dir, date: Date.now() } } });
     return { ok: true, version, added, config };
   } catch (err) {
     send({ phase: 'Erreur', pct: null });
@@ -213,32 +212,24 @@ ipcMain.handle('decrypt:run', async (e, { input, folder }) => {
   }
 });
 
-ipcMain.handle('emulators:new', () => ({ id: newId(), name: 'Nouvel émulateur', exe: '', args: '"{rom}"', systems: [] }));
+ipcMain.handle('emulators:new', () => ({ emulator: registry.addBlank(), config }));
 
 /**
- * Lance un jeu. Si plusieurs émulateurs gèrent la console et qu'aucun n'est
- * défini par défaut, renvoie la liste pour que l'interface demande.
+ * Lance un jeu. Le registre choisit l'émulateur ; si plusieurs conviennent et qu'aucun
+ * n'est défini par défaut, renvoie la liste pour que l'interface demande.
  */
 ipcMain.handle('game:launch', async (_e, { game, emulatorId, remember }) => {
-  const candidates = config.emulators.filter((e) => e.systems.includes(game.system));
-  const systemName = byId[game.system]?.name || game.system;
   if (!fs.existsSync(game.path)) return { ok: false, error: `ROM introuvable : ${game.path}` };
-  if (candidates.length === 0) return { ok: false, error: `Aucun émulateur configuré pour ${systemName}. Ajoute-en un dans les réglages.` };
-
-  let emu = candidates.find((e) => e.id === emulatorId) || candidates.find((e) => e.id === config.defaults[game.system]);
-  if (!emu && candidates.length === 1) emu = candidates[0];
-  if (!emu) return { ok: false, choose: candidates.map(({ id, name }) => ({ id, name })), systemName };
-
-  if (remember) config.defaults[game.system] = emu.id;
+  const r = registry.resolveForLaunch(game.system, emulatorId, remember);
+  if (r.error) return { ok: false, error: r.error };
+  if (r.choose) return { ok: false, choose: r.choose, systemName: r.systemName };
   try {
-    await launch(emu, game.path);
+    await launch(r.emulator, game.path);
   } catch (err) {
     return { ok: false, error: err.message };
   }
-  const s = config.stats[game.path] || { plays: 0 };
-  config.stats[game.path] = { plays: s.plays + 1, last: Date.now() };
-  saveConfig();
-  return { ok: true, emulator: emu.name, config };
+  registry.recordPlay(game.path);
+  return { ok: true, emulator: r.emulator.name, config };
 });
 
 // Une seule fenêtre du launcher à la fois : relancer l'app ramène la fenêtre existante
@@ -256,4 +247,5 @@ if (!app.requestSingleInstanceLock()) {
     createWindow();
   });
 }
+app.on('before-quit', () => store.flush());
 app.on('window-all-closed', () => app.quit());

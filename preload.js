@@ -3,6 +3,9 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 contextBridge.exposeInMainWorld('api', {
   init: () => ipcRenderer.invoke('app:init'),
   saveConfig: (partial) => ipcRenderer.invoke('config:save', partial),
+  updateEmulator: (id, patch) => ipcRenderer.invoke('registry:update', id, patch),
+  removeEmulator: (id) => ipcRenderer.invoke('registry:remove', id),
+  setDefault: (system, id) => ipcRenderer.invoke('registry:setDefault', system, id),
   scan: () => ipcRenderer.invoke('library:scan'),
   exists: (paths) => ipcRenderer.invoke('fs:exists', paths),
   pickFolder: (title) => ipcRenderer.invoke('dialog:folder', title),
