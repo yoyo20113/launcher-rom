@@ -1,0 +1,679 @@
+/* global api */
+const $ = (sel) => document.querySelector(sel);
+const el = (tag, props = {}, ...children) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'class') n.className = v;
+    else if (k === 'style') n.style.cssText = v;
+    else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+    else if (v !== undefined && v !== null && v !== false) n.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of children.flat()) if (c != null) n.append(c);
+  return n;
+};
+
+const state = {
+  config: null,
+  systems: [],
+  sysById: {},
+  games: [],
+  filter: 'all', // 'all' | 'recent' | id de console
+  search: '',
+  sort: 'name',
+  visible: [],
+  selected: 0,
+  launching: false,
+  view: 'library', // 'library' | 'decrypt' (les réglages s'ouvrent par-dessus)
+  tab: 'general',
+};
+
+// ---------- Toasts ----------
+function toast(msg, type = 'info', ms = 4000) {
+  const t = el('div', { class: `toast ${type}` }, msg);
+  $('#toasts').append(t);
+  setTimeout(() => t.remove(), type === 'error' ? ms * 2 : ms);
+}
+
+// ---------- Bibliothèque ----------
+async function rescan(silent = false) {
+  const { games, unknown, missingFolders } = await api.scan();
+  state.games = games;
+  const parts = [`${games.length} jeu${games.length > 1 ? 'x' : ''}`];
+  if (unknown.length) parts.push(`${unknown.length} fichier(s) non reconnu(s)`);
+  if (missingFolders.length) parts.push(`dossier(s) introuvable(s) : ${missingFolders.join(', ')}`);
+  $('#scan-info').textContent = state.config.romFolders.length ? parts.join(' · ') : '';
+  if (unknown.length) console.info('Fichiers non reconnus :', unknown);
+  if (!silent) toast(`Scan terminé : ${parts.join(' · ')}`, 'ok');
+  renderNav();
+  renderGrid();
+}
+
+function stats(g) {
+  return state.config.stats[g.path] || { plays: 0, last: 0 };
+}
+
+function computeVisible() {
+  const q = state.search.trim().toLowerCase();
+  let list = state.games;
+  if (state.filter === 'recent') list = list.filter((g) => stats(g).last);
+  else if (state.filter !== 'all') list = list.filter((g) => g.system === state.filter);
+  if (q) list = list.filter((g) => g.name.toLowerCase().includes(q) || g.file.toLowerCase().includes(q));
+  list = [...list];
+  const sort = state.filter === 'recent' && state.sort === 'name' ? 'recent' : state.sort;
+  if (sort === 'recent') list.sort((a, b) => stats(b).last - stats(a).last);
+  else if (sort === 'plays') list.sort((a, b) => stats(b).plays - stats(a).plays || a.name.localeCompare(b.name));
+  return list;
+}
+
+function renderNav() {
+  const nav = $('#nav');
+  nav.innerHTML = '';
+  const counts = {};
+  for (const g of state.games) counts[g.system] = (counts[g.system] || 0) + 1;
+  const recentCount = state.games.filter((g) => stats(g).last).length;
+
+  const item = (id, label, count, color) =>
+    el('button', { class: `nav-item${state.view === 'library' && state.filter === id ? ' active' : ''}`, onclick: () => setFilter(id) },
+      color ? el('span', { class: 'swatch', style: `background:${color}` }) : null,
+      label,
+      el('span', { class: 'count' }, String(count)));
+
+  nav.append(item('all', '🎮 Tous les jeux', state.games.length));
+  nav.append(item('recent', '🕒 Récents', recentCount));
+  nav.append(el('div', { class: 'nav-sep' }));
+  for (const s of state.systems) if (counts[s.id]) nav.append(item(s.id, s.name, counts[s.id], s.color));
+}
+
+function setFilter(id) {
+  state.filter = id;
+  state.selected = 0;
+  showView('library');
+  renderNav();
+  renderGrid();
+}
+
+function cardFor(g, i) {
+  const sys = state.sysById[g.system] || { name: g.system, color: '#444' };
+  const cover = g.cover
+    ? el('img', { src: g.cover, loading: 'lazy', alt: '' })
+    : el('div', { class: 'placeholder', style: `background:linear-gradient(160deg, ${sys.color}, #12141c)` },
+        el('span', { class: 'ph-sys' }, sys.name),
+        el('span', { class: 'ph-name' }, g.name));
+  return el('div', {
+    class: `card${i === state.selected ? ' selected' : ''}`,
+    title: g.file,
+    'data-i': i,
+    onclick: () => select(i),
+    ondblclick: () => launchGame(g),
+  },
+    el('div', { class: 'cover' }, cover, el('div', { class: 'play', onclick: (e) => { e.stopPropagation(); launchGame(g); } }, '▶')),
+    el('div', { class: 'title' }, g.name),
+    el('div', { class: 'meta' }, el('span', { class: 'swatch', style: `background:${sys.color}` }), sys.name));
+}
+
+function renderGrid() {
+  state.visible = computeVisible();
+  if (state.selected >= state.visible.length) state.selected = Math.max(0, state.visible.length - 1);
+  const title = state.filter === 'all' ? 'Tous les jeux' : state.filter === 'recent' ? 'Récents' : state.sysById[state.filter]?.name;
+  $('#lib-title').textContent = title || 'Jeux';
+  const grid = $('#grid');
+  grid.replaceChildren(...state.visible.map(cardFor));
+  $('#empty').classList.toggle('hidden', state.visible.length > 0 || state.search !== '');
+}
+
+function select(i, scroll = true) {
+  if (!state.visible.length) return;
+  state.selected = Math.max(0, Math.min(i, state.visible.length - 1));
+  document.querySelectorAll('.card.selected').forEach((c) => c.classList.remove('selected'));
+  const card = document.querySelector(`.card[data-i="${state.selected}"]`);
+  if (card) {
+    card.classList.add('selected');
+    if (scroll) card.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+}
+
+function gridColumns() {
+  return getComputedStyle($('#grid')).gridTemplateColumns.split(' ').length || 1;
+}
+
+// ---------- Lancement ----------
+async function launchGame(game, emulatorId, remember) {
+  if (state.launching) return;
+  state.launching = true;
+  try {
+    const res = await api.launch(game, emulatorId, remember);
+    if (res.choose) {
+      const choice = await chooseEmulator(res.systemName, res.choose);
+      state.launching = false;
+      if (choice) return launchGame(game, choice.id, choice.remember);
+      return;
+    }
+    if (!res.ok) return toast(res.error, 'error');
+    state.config = res.config;
+    toast(`▶ ${game.name} — lancé avec ${res.emulator}`, 'ok');
+    const card = document.querySelector(`.card[data-i="${state.visible.indexOf(game)}"]`);
+    card?.classList.add('launching');
+    renderNav();
+  } finally {
+    state.launching = false;
+  }
+}
+
+function chooseEmulator(systemName, choices) {
+  return new Promise((resolve) => {
+    $('#modal-title').textContent = `Quel émulateur pour ${systemName} ?`;
+    const box = $('#modal-choices');
+    const close = (val) => {
+      $('#modal').classList.add('hidden');
+      resolve(val);
+    };
+    box.replaceChildren(...choices.map((c, i) =>
+      el('button', { class: `btn${i === 0 ? ' primary' : ''}`, onclick: () => close({ id: c.id, remember: $('#modal-remember').checked }) }, c.name)));
+    $('#modal-cancel').onclick = () => close(null);
+    $('#modal').classList.remove('hidden');
+    box.querySelector('button')?.focus();
+  });
+}
+
+// ---------- Réglages ----------
+let saveTimer;
+function saveSoon(partial) {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(async () => {
+    state.config = await api.saveConfig(partial());
+  }, 300);
+}
+
+function systemSelect(value, onchange) {
+  return el('select', { onchange: (e) => onchange(e.target.value) },
+    el('option', { value: 'auto', selected: value === 'auto' }, 'Console : automatique'),
+    state.systems.map((s) => el('option', { value: s.id, selected: value === s.id }, s.name)));
+}
+
+async function renderFolders() {
+  const box = $('#folders');
+  const folders = state.config.romFolders;
+  if (!folders.length) return box.replaceChildren(el('div', { class: 'none' }, 'Aucun dossier pour le moment.'));
+  const exists = await api.exists(folders.map((f) => f.path));
+  box.replaceChildren(...folders.map((f, i) =>
+    el('div', { class: 'folder-row' },
+      el('span', { class: `path${exists[i] ? '' : ' missing'}`, title: f.path }, (exists[i] ? '📁 ' : '⚠ ') + f.path),
+      systemSelect(f.system || 'auto', async (v) => {
+        f.system = v;
+        state.config = await api.saveConfig({ romFolders: folders });
+      }),
+      el('button', { class: 'btn small danger', onclick: async () => {
+        folders.splice(i, 1);
+        state.config = await api.saveConfig({ romFolders: folders });
+        renderFolders();
+      } }, 'Retirer'))));
+}
+
+// Un onglet par émulateur (les entrées qui partagent le même exécutable, ex. les cœurs RetroArch, sont regroupées)
+function emuGroups() {
+  const m = new Map();
+  for (const e of state.config.emulators) {
+    const k = e.exe ? e.exe.toLowerCase() : e.id;
+    if (!m.has(k)) m.set(k, []);
+    m.get(k).push(e);
+  }
+  return [...m.values()];
+}
+const groupLabel = (g) => (g.length > 1 ? g[0].name.replace(/\s*\(.*\)$/, '') : g[0].name) || 'Sans nom';
+
+function installedEntryFor(emu) {
+  const exe = (emu.exe || '').toLowerCase();
+  for (const [id, inst] of Object.entries(state.config.installed || {})) {
+    if (inst.dir && exe.startsWith(inst.dir.toLowerCase())) return { id, inst };
+  }
+  return null;
+}
+
+async function renderEmulators() {
+  const groups = emuGroups();
+  if (state.tab !== 'general' && !groups.some((g) => g.some((e) => e.id === state.tab))) state.tab = 'general';
+  const exists = await api.exists(groups.map((g) => g[0].exe));
+
+  $('#tabs').replaceChildren(
+    el('button', { class: `tab${state.tab === 'general' ? ' active' : ''}`, role: 'tab', onclick: () => { state.tab = 'general'; renderEmulators(); } }, '⚙ Général'),
+    ...groups.map((g, i) => el('button', {
+      class: `tab${g.some((e) => e.id === state.tab) ? ' active' : ''}`,
+      role: 'tab',
+      'data-emu': g[0].id,
+      onclick: () => { state.tab = g[0].id; renderEmulators(); },
+    }, el('span', { class: `dot${exists[i] ? '' : ' ko'}` }), el('span', { class: 'lbl' }, groupLabel(g)))));
+
+  $('#pane-general').classList.toggle('hidden', state.tab !== 'general');
+  $('#pane-emu').classList.toggle('hidden', state.tab === 'general');
+  if (state.tab === 'general') return;
+  const gi = groups.findIndex((g) => g.some((e) => e.id === state.tab));
+  renderEmuPane(groups[gi], exists[gi]);
+}
+
+function renderEmuPane(group, found) {
+  const pane = $('#pane-emu');
+  const emus = state.config.emulators;
+  const persist = () => saveSoon(() => ({ emulators: emus }));
+  const first = group[0];
+
+  const cards = group.map((emu) => {
+    const exeInput = el('input', { value: emu.exe, placeholder: 'C:\\Emulateurs\\…\\emulateur.exe', oninput: (e) => { emu.exe = e.target.value; persist(); } });
+    const chips = el('div', { class: 'chips' }, state.systems.map((s) => {
+      const on = emu.systems.includes(s.id);
+      return el('button', {
+        class: `chip${on ? ' on' : ''}`,
+        style: on ? `background:${s.color}` : '',
+        onclick: async () => {
+          emu.systems = on ? emu.systems.filter((x) => x !== s.id) : [...emu.systems, s.id];
+          state.config = await api.saveConfig({ emulators: emus });
+          renderEmulators();
+        },
+      }, s.name);
+    }));
+    return el('div', { class: 'emu' },
+      el('div', { class: 'emu-head' },
+        el('input', { class: 'name', value: emu.name, oninput: (e) => {
+          emu.name = e.target.value;
+          persist();
+          const t = document.querySelector(`.tab[data-emu="${first.id}"] .lbl`);
+          if (t) t.textContent = groupLabel(group);
+        } }),
+        el('button', { class: 'btn small danger', onclick: async () => {
+          emus.splice(emus.indexOf(emu), 1);
+          state.config = await api.saveConfig({ emulators: emus });
+          renderEmulators();
+        } }, 'Supprimer')),
+      el('div', { class: 'emu-grid' },
+        el('label', {}, 'Exécutable'), exeInput,
+        el('button', { class: 'btn small', onclick: async () => {
+          const p = await api.pickExe();
+          if (!p) return;
+          emu.exe = p;
+          state.config = await api.saveConfig({ emulators: emus });
+          renderEmulators();
+        } }, 'Parcourir…'),
+        el('label', {}, 'Arguments'),
+        el('input', { value: emu.args, oninput: (e) => { emu.args = e.target.value; persist(); } }),
+        el('span', {}),
+        el('label', {}, 'Consoles'), chips));
+  });
+
+  // Version installée (si l'émulateur vient du catalogue)
+  const cat = installedEntryFor(first);
+  const catEntry = cat && state.catalog.find((c) => c.id === cat.id);
+
+  // Émulateur par défaut, pour les consoles de cet onglet gérées par plusieurs émulateurs
+  const sysIds = [...new Set(group.flatMap((e) => e.systems))];
+  const defaultRows = state.systems
+    .filter((s) => sysIds.includes(s.id))
+    .map((s) => ({ s, list: emus.filter((e) => e.systems.includes(s.id)) }))
+    .filter((r) => r.list.length > 1)
+    .map(({ s, list }) => el('div', { class: 'default-row' },
+      el('span', {}, s.name),
+      el('select', { onchange: async (e) => {
+        const d = { ...state.config.defaults };
+        if (e.target.value) d[s.id] = e.target.value; else delete d[s.id];
+        state.config = await api.saveConfig({ defaults: d });
+      } },
+        el('option', { value: '' }, 'Demander à chaque fois'),
+        list.map((e) => el('option', { value: e.id, selected: state.config.defaults[s.id] === e.id }, e.name)))));
+
+  pane.replaceChildren(el('div', { class: 'panel' },
+    el('div', { class: 'panel-head' },
+      el('h2', {}, groupLabel(group)),
+      el('span', { class: `status ${found ? 'ok' : 'ko'}` }, found ? '✓ trouvé' : '✗ exécutable introuvable')),
+    cat ? el('div', { class: 'emu-install' },
+      el('span', { title: cat.inst.dir }, `Installé par le launcher — version ${cat.inst.version}`),
+      catEntry ? el('button', { class: 'btn small', disabled: installs.busy.has(cat.id), onclick: () => installOne(cat.id) }, installs.busy.has(cat.id) ? 'En cours…' : 'Mettre à jour') : null) : null,
+    el('div', { class: 'emu-actions' },
+      el('button', { class: 'btn primary', disabled: !found, onclick: async () => {
+        const r = await api.openEmulator(first.id);
+        if (!r.ok) toast(r.error, 'error');
+      } }, "▶ Ouvrir l'émulateur (ses propres réglages)")),
+    el('p', { class: 'hint' }, 'Arguments : ', el('code', {}, '{rom}'), ' chemin de la ROM · ', el('code', {}, '{romdir}'), ' son dossier · ',
+      el('code', {}, '{romname}'), ' nom sans extension · ', el('code', {}, '{emudir}'), " dossier de l'émulateur."),
+    ...cards,
+    defaultRows.length ? el('h3', { class: 'emu-sub' }, 'Émulateur par défaut') : null,
+    ...defaultRows));
+}
+
+// ---------- Émulateurs fournis ----------
+const installs = { busy: new Set(), progress: {}, updates: {} }; // updates: id -> { latest, upToDate } | { error }
+
+async function checkUpdates(force = false) {
+  const ids = Object.keys(state.config.installed || {});
+  if (force) ids.forEach((id) => delete installs.updates[id]);
+  if (!ids.length) return;
+  renderCatalog();
+  Object.assign(installs.updates, await api.checkUpdates(force));
+  if (!inSettings()) return;
+  renderCatalog();
+}
+
+/** Émulateurs à installer ou à mettre à jour (utilisé par « Tout installer ») */
+function pendingInstalls() {
+  const installed = state.config.installed || {};
+  return state.catalog.filter((c) => !installed[c.id] || (installs.updates[c.id]?.latest && !installs.updates[c.id].upToDate));
+}
+
+function fmtMo(bytes) {
+  return `${(bytes / 1048576).toFixed(1)} Mo`;
+}
+
+function progressLabel(p) {
+  if (!p) return '';
+  return p.total ? `${p.phase} — ${fmtMo(p.done)} / ${fmtMo(p.total)}` : p.phase;
+}
+
+function renderCatalog() {
+  $('#install-root').textContent = state.config.installRoot;
+  const installed = state.config.installed || {};
+  // Bouton global : n'apparaît que s'il reste quelque chose à installer ou mettre à jour
+  const pending = pendingInstalls();
+  const missing = pending.filter((c) => !installed[c.id]).length;
+  const btnAll = $('#btn-install-all');
+  btnAll.classList.toggle('hidden', pending.length === 0 || installs.busy.size > 0);
+  btnAll.textContent = missing ? '⬇ Tout installer' : `⬇ Tout mettre à jour (${pending.length})`;
+
+  $('#catalog').replaceChildren(...state.catalog.map((c) => {
+    const inst = installed[c.id];
+    const busy = installs.busy.has(c.id);
+    const p = installs.progress[c.id];
+    const u = installs.updates[c.id];
+
+    // État + bouton selon la situation
+    let status = null;
+    let action = null;
+    if (busy) {
+      action = el('button', { class: 'btn small', disabled: true }, 'En cours…');
+    } else if (!inst) {
+      action = el('button', { class: 'btn small primary', onclick: () => installOne(c.id) }, 'Installer');
+    } else if (!u) {
+      status = el('span', { class: 'status', title: inst.dir }, `${inst.version} · vérification…`);
+    } else if (u.error) {
+      status = el('span', { class: 'status ko', title: u.error }, `${inst.version} · vérification impossible`);
+      action = el('button', { class: 'btn small', onclick: () => checkUpdates(true) }, 'Réessayer');
+    } else if (u.upToDate) {
+      status = el('span', { class: 'status ok', title: inst.dir }, `✓ À jour · ${inst.version}`);
+    } else {
+      status = el('span', { class: 'status warn', title: inst.dir }, `${inst.version} → ${u.latest.version}`);
+      action = el('button', { class: 'btn small primary', onclick: () => installOne(c.id) }, 'Mettre à jour');
+    }
+
+    return el('div', { class: 'cat', 'data-id': c.id },
+      el('div', { class: 'cat-head' }, el('strong', {}, c.name), status),
+      el('div', { class: 'tags' }, c.systems.map((id) => {
+        const s = state.sysById[id];
+        return el('span', { class: 'tag', style: `background:${s?.color || '#444'}` }, s?.name || id);
+      })),
+      c.note ? el('div', { class: 'note' }, c.note) : null,
+      c.bios ? el('div', { class: 'bios' }, `⚠ ${c.bios}`) : null,
+      el('div', { class: 'cat-foot' },
+        busy
+          ? el('div', { class: 'progress' },
+              el('div', { class: 'bar' }, el('div', { class: `fill${p?.pct == null ? ' indeterminate' : ''}`, style: p?.pct != null ? `width:${p.pct}%` : '' })),
+              el('div', { class: 'label' }, progressLabel(p) || 'Préparation…'))
+          : null,
+        action));
+  }));
+}
+
+api.onInstallProgress((p) => {
+  installs.progress[p.id] = p;
+  const card = document.querySelector(`.cat[data-id="${p.id}"]`);
+  const fill = card?.querySelector('.fill');
+  if (!fill) return;
+  fill.classList.toggle('indeterminate', p.pct == null);
+  fill.style.width = p.pct == null ? '' : `${p.pct}%`;
+  card.querySelector('.label').textContent = progressLabel(p);
+});
+
+async function installOne(id) {
+  if (installs.busy.has(id)) return;
+  const entry = state.catalog.find((c) => c.id === id);
+  installs.busy.add(id);
+  delete installs.progress[id];
+  renderCatalog();
+  const res = await api.install(id);
+  installs.busy.delete(id);
+  if (res.ok) {
+    state.config = res.config;
+    installs.updates[id] = { latest: { version: res.version }, upToDate: true };
+    toast(`${entry.name} ${res.version} installé${res.added.length ? ` : ${res.added.map((e) => e.name).join(', ')}` : ' (mis à jour)'}`, 'ok', 6000);
+    renderEmulators();
+  } else {
+    toast(`${entry.name} : ${res.error}`, 'error');
+  }
+  renderCatalog();
+  return res.ok;
+}
+
+$('#btn-install-all').onclick = async () => {
+  const todo = pendingInstalls();
+  if (!todo.length) return toast('Tous les émulateurs sont installés et à jour.');
+  toast(`Installation / mise à jour de ${todo.length} émulateur(s), un par un…`);
+  for (const c of todo) await installOne(c.id);
+};
+
+$('#btn-install-root').onclick = async () => {
+  const p = await api.pickFolder("Où installer les émulateurs ?");
+  if (!p) return;
+  state.config = await api.saveConfig({ installRoot: p });
+  renderCatalog();
+};
+
+function renderSettings() {
+  renderFolders();
+  renderCatalog();
+  checkUpdates();
+  renderEmulators();
+}
+
+// ---------- Déchiffreur Azahar ----------
+const dec = { input: null, busy: false, keys: null };
+
+function fmtGo(bytes) {
+  return bytes >= 1073741824 ? `${(bytes / 1073741824).toFixed(2)} Go` : fmtMo(bytes);
+}
+
+async function renderDecrypt() {
+  const info = await api.decryptInfo();
+  dec.keys = info.keys;
+  const keys = $('#dec-keys');
+  keys.className = `status ${info.keys ? 'ok' : 'ko'}`;
+  keys.textContent = info.keys ? `✓ ${info.keys}` : '✗ aes_keys.txt introuvable';
+  keys.title = info.keys || '';
+
+  const sel = $('#dec-folder');
+  const prev = sel.value;
+  sel.replaceChildren(...(info.folders.length
+    ? info.folders.map((f) => el('option', { value: f.path, selected: f.path === prev }, f.path))
+    : [el('option', { value: '' }, 'Aucun dossier de ROMs : ajoutes-en un dans les réglages')]));
+  updateDecryptButton();
+}
+
+function setDecryptInput(p) {
+  if (!p) return;
+  dec.input = p;
+  $('#dec-file').textContent = p;
+  $('#dec-drop').classList.add('filled');
+  updateDecryptButton();
+}
+
+function updateDecryptButton() {
+  $('#dec-run').disabled = dec.busy || !dec.input || !$('#dec-folder').value || !dec.keys;
+}
+
+api.onDecryptProgress((p) => {
+  $('#dec-fill').style.width = `${p.pct.toFixed(1)}%`;
+  $('#dec-label').textContent = `Déchiffrement — ${fmtGo(p.done)} / ${fmtGo(p.total)} (${Math.floor(p.pct)} %)`;
+});
+
+async function runDecrypt() {
+  if (dec.busy) return;
+  dec.busy = true;
+  updateDecryptButton();
+  $('#dec-progress').classList.remove('hidden');
+  $('#dec-fill').style.width = '0%';
+  $('#dec-label').textContent = 'Analyse de la ROM…';
+  const res = await api.decrypt(dec.input, $('#dec-folder').value);
+  dec.busy = false;
+  $('#dec-progress').classList.add('hidden');
+  updateDecryptButton();
+  if (!res.ok) return toast(res.error, 'error');
+  toast(res.alreadyClear
+    ? `Cette ROM n'était pas chiffrée : copiée telle quelle dans ${res.output}`
+    : `✓ ROM déchiffrée et ajoutée : ${res.output}`, 'ok', 8000);
+  dec.input = null;
+  $('#dec-file').textContent = 'Glisse une ROM ici ou clique pour la choisir…';
+  $('#dec-drop').classList.remove('filled');
+  updateDecryptButton();
+  rescan(true);
+}
+
+$('#dec-drop').onclick = async () => setDecryptInput(await api.pickRom3ds());
+$('#dec-drop').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('#dec-drop').click(); } };
+$('#dec-drop').ondragover = (e) => { e.preventDefault(); $('#dec-drop').classList.add('over'); };
+$('#dec-drop').ondragleave = () => $('#dec-drop').classList.remove('over');
+$('#dec-drop').ondrop = (e) => {
+  e.preventDefault();
+  $('#dec-drop').classList.remove('over');
+  const f = e.dataTransfer.files[0];
+  if (f) setDecryptInput(api.pathForFile(f));
+};
+$('#dec-folder').onchange = updateDecryptButton;
+$('#dec-pick-keys').onclick = async () => { if (await api.pickKeys()) renderDecrypt(); };
+$('#dec-run').onclick = runDecrypt;
+
+// ---------- Vues ----------
+function showView(name) {
+  if (name !== 'settings') state.view = name;
+  $('#view-library').classList.toggle('hidden', state.view !== 'library');
+  $('#view-decrypt').classList.toggle('hidden', state.view !== 'decrypt');
+  $('#view-settings').classList.toggle('hidden', name !== 'settings');
+  $('#btn-settings').classList.toggle('active', name === 'settings');
+  $('#btn-decrypt').classList.toggle('active', state.view === 'decrypt' && name !== 'settings');
+  if (name === 'settings') renderSettings();
+  if (name === 'decrypt') renderDecrypt();
+  renderNav();
+}
+const inSettings = () => !$('#view-settings').classList.contains('hidden');
+
+// ---------- Clavier ----------
+function move(dx, dy) {
+  if (inSettings() || state.view !== 'library' || !$('#modal').classList.contains('hidden')) return;
+  select(state.selected + dx + dy * gridColumns());
+}
+function cycleSystem(dir) {
+  const ids = ['all', 'recent', ...state.systems.filter((s) => state.games.some((g) => g.system === s.id)).map((s) => s.id)];
+  const i = ids.indexOf(state.filter);
+  setFilter(ids[(i + dir + ids.length) % ids.length]);
+}
+
+document.addEventListener('keydown', (e) => {
+  const typing = e.target.matches('input, select, textarea');
+  if (e.key === 'Escape') {
+    if (!$('#modal').classList.contains('hidden')) return $('#modal-cancel').click();
+    if (inSettings()) return endSettings();
+    if (typing) { e.target.blur(); return; }
+  }
+  if (inSettings() || state.view !== 'library') return;
+  if (e.key === '/' && !typing) { e.preventDefault(); $('#search').focus(); return; }
+  if (typing && e.target.id !== 'search') return;
+  const map = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+  if (map[e.key] && !(typing && ['ArrowLeft', 'ArrowRight'].includes(e.key))) {
+    e.preventDefault();
+    if (typing) e.target.blur();
+    move(...map[e.key]);
+  } else if (e.key === 'Enter' && state.visible[state.selected]) {
+    e.preventDefault();
+    launchGame(state.visible[state.selected]);
+  } else if (e.key === 'PageDown') { e.preventDefault(); cycleSystem(1); }
+  else if (e.key === 'PageUp') { e.preventDefault(); cycleSystem(-1); }
+});
+
+// ---------- Manette (A = lancer, croix/stick = naviguer, LB/RB = console) ----------
+const pad = { prev: {}, nextRepeat: 0 };
+function pollGamepad(t) {
+  const gp = [...(navigator.getGamepads?.() || [])].find(Boolean);
+  if (gp && document.hasFocus()) {
+    const b = (i) => !!gp.buttons[i]?.pressed;
+    const pressed = (i) => b(i) && !pad.prev[i];
+    const dir = [
+      (b(15) || gp.axes[0] > 0.6 ? 1 : 0) - (b(14) || gp.axes[0] < -0.6 ? 1 : 0),
+      (b(13) || gp.axes[1] > 0.6 ? 1 : 0) - (b(12) || gp.axes[1] < -0.6 ? 1 : 0),
+    ];
+    if (dir[0] || dir[1]) {
+      if (t >= pad.nextRepeat) {
+        move(dir[0], dir[0] ? 0 : dir[1]);
+        pad.nextRepeat = t + (pad.held ? 110 : 350);
+        pad.held = true;
+      }
+    } else pad.held = false, pad.nextRepeat = 0;
+    if (pressed(0)) {
+      if (!$('#modal').classList.contains('hidden')) $('#modal-choices button')?.click();
+      else if (!inSettings() && state.view === 'library' && state.visible[state.selected]) launchGame(state.visible[state.selected]);
+    }
+    if (pressed(1) && !$('#modal').classList.contains('hidden')) $('#modal-cancel').click();
+    if (pressed(4)) cycleSystem(-1);
+    if (pressed(5)) cycleSystem(1);
+    pad.prev = Object.fromEntries(gp.buttons.map((x, i) => [i, x.pressed]));
+  }
+  requestAnimationFrame(pollGamepad);
+}
+
+// ---------- Événements ----------
+function endSettings() {
+  showView(state.view);
+  rescan(true);
+}
+
+$('#btn-decrypt').onclick = () => showView('decrypt');
+$('#btn-settings').onclick = () => showView('settings');
+$('#btn-empty-settings').onclick = () => showView('settings');
+$('#btn-back').onclick = endSettings;
+$('#btn-refresh').onclick = () => rescan();
+$('#search').oninput = (e) => { state.search = e.target.value; state.selected = 0; renderGrid(); };
+$('#sort').onchange = (e) => { state.sort = e.target.value; renderGrid(); };
+
+$('#btn-add-folder').onclick = async () => {
+  const p = await api.pickFolder('Choisir un dossier de ROMs');
+  if (!p) return;
+  const folders = state.config.romFolders;
+  if (folders.some((f) => f.path.toLowerCase() === p.toLowerCase())) return toast('Ce dossier est déjà dans la liste.');
+  folders.push({ path: p, system: 'auto' });
+  state.config = await api.saveConfig({ romFolders: folders });
+  renderFolders();
+};
+
+$('#btn-detect').onclick = async () => {
+  const p = await api.pickFolder('Choisir le dossier qui contient tes émulateurs');
+  if (!p) return;
+  const { added, config } = await api.detectEmulators(p);
+  state.config = config;
+  if (added.length) state.tab = added[0].id;
+  toast(added.length ? `${added.length} émulateur(s) ajouté(s) : ${added.map((e) => e.name).join(', ')}` : 'Aucun nouvel émulateur reconnu dans ce dossier.', added.length ? 'ok' : 'info', 6000);
+  renderEmulators();
+};
+
+$('#btn-add-emu').onclick = async () => {
+  const emu = await api.newEmulator();
+  state.config.emulators.push(emu);
+  state.tab = emu.id;
+  state.config = await api.saveConfig({ emulators: state.config.emulators });
+  await renderEmulators();
+};
+
+// ---------- Démarrage ----------
+(async () => {
+  const init = await api.init();
+  state.config = init.config;
+  state.systems = init.systems;
+  state.sysById = Object.fromEntries(init.systems.map((s) => [s.id, s]));
+  state.catalog = await api.catalog();
+  $('#config-path').textContent = `Configuration enregistrée dans : ${init.configPath}`;
+  await rescan(true);
+  if (!state.config.romFolders.length || !state.config.emulators.length) showView('settings');
+  $('#grid').focus();
+  requestAnimationFrame(pollGamepad);
+})();

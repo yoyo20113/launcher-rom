@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' file: data:; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+  <title>Launcher ROM</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand"><span class="brand-dot"></span>Launcher ROM</div>
+    <nav id="nav"></nav>
+    <button class="nav-item tool-btn" id="btn-decrypt">🔓 Déchiffreur Azahar</button>
+    <button class="nav-item settings-btn" id="btn-settings">⚙ Réglages</button>
+  </aside>
+
+  <main>
+    <!-- Bibliothèque -->
+    <section id="view-library" class="view">
+      <header class="toolbar">
+        <h1 id="lib-title">Tous les jeux</h1>
+        <input id="search" type="search" placeholder="Rechercher un jeu…  ( / )" autocomplete="off" />
+        <select id="sort">
+          <option value="name">Nom</option>
+          <option value="recent">Joués récemment</option>
+          <option value="plays">Les plus joués</option>
+        </select>
+        <button id="btn-refresh" class="btn" title="Rescanner les dossiers de ROMs">⟳ Rescanner</button>
+      </header>
+      <div id="scan-info" class="scan-info"></div>
+      <div id="grid" class="grid" tabindex="0"></div>
+      <div id="empty" class="empty hidden">
+        <h2>Aucun jeu trouvé</h2>
+        <p>Ajoute tes dossiers de ROMs et tes émulateurs dans les réglages, puis lance un scan.</p>
+        <button class="btn primary" id="btn-empty-settings">Ouvrir les réglages</button>
+      </div>
+    </section>
+
+    <!-- Déchiffreur Azahar -->
+    <section id="view-decrypt" class="view hidden">
+      <header class="toolbar"><h1>Déchiffreur Azahar</h1></header>
+      <div class="panel">
+        <div class="panel-head"><h2>Déchiffrer une ROM 3DS</h2></div>
+        <p class="hint">
+          Azahar lit les ROMs 3DS déchiffrées. Choisis une ROM chiffrée (<code>.3ds</code>, <code>.cci</code> ou <code>.cxi</code>) :
+          elle est déchiffrée et la copie est rangée directement dans ton dossier de ROMs. Ta ROM d'origine n'est pas modifiée.<br />
+          Les clés ne sont pas fournies : il faut ton <code>aes_keys.txt</code> (celui d'Azahar, dans son dossier <code>sysdata</code>).
+        </p>
+        <div class="dec-grid">
+          <label>ROM à déchiffrer</label>
+          <div id="dec-drop" class="dropzone" tabindex="0">
+            <span id="dec-file">Glisse une ROM ici ou clique pour la choisir…</span>
+          </div>
+          <label>Dossier de destination</label>
+          <select id="dec-folder"></select>
+          <label>Clés (aes_keys.txt)</label>
+          <div class="row-gap">
+            <span id="dec-keys" class="status"></span>
+            <button class="btn small" id="dec-pick-keys">Choisir…</button>
+          </div>
+        </div>
+        <div id="dec-progress" class="progress hidden">
+          <div class="bar"><div class="fill" id="dec-fill"></div></div>
+          <div class="label" id="dec-label"></div>
+        </div>
+        <div class="emu-actions">
+          <button class="btn primary" id="dec-run" disabled>🔓 Déchiffrer et ajouter à mes ROMs</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Réglages : fenêtre avec un onglet « Général » + un onglet par émulateur -->
+  <div id="view-settings" class="modal hidden">
+    <div class="settings-win" role="dialog" aria-label="Réglages">
+      <header class="win-head">
+        <h1>Réglages</h1>
+        <button class="btn" id="btn-back">✕ Fermer</button>
+      </header>
+      <div id="tabs" class="tabs" role="tablist"></div>
+      <div class="win-body">
+        <div id="pane-general">
+          <div class="panel">
+            <div class="panel-head">
+              <h2>Dossiers de ROMs</h2>
+              <button class="btn primary" id="btn-add-folder">+ Ajouter un dossier</button>
+            </div>
+            <p class="hint">
+              La console est reconnue grâce à l'extension (.sfc, .gba, .nds…) ou au nom du dossier (ex : <code>ROMs\PS2\</code>).
+              Pour les formats partagés comme <code>.iso</code> ou <code>.zip</code>, range-les dans un dossier nommé d'après la console
+              ou force la console du dossier ci-dessous.
+            </p>
+            <div id="folders"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2>Émulateurs fournis</h2>
+              <button class="btn primary" id="btn-install-all">⬇ Tout installer</button>
+            </div>
+            <p class="hint">
+              Clique sur « Installer » : le launcher télécharge la dernière version depuis le site officiel, l'installe en mode portable
+              et la configure toute seule. Une mise à jour garde tes réglages et tes sauvegardes.
+              Tout installer occupe environ 1,3 Go.<br />
+              ⚠ Les BIOS, les clés et les jeux ne sont pas fournis : ils doivent venir de tes propres consoles.
+            </p>
+            <div class="install-root">
+              <span>Dossier d'installation : <code id="install-root"></code></span>
+              <button class="btn small" id="btn-install-root">Changer…</button>
+            </div>
+            <div id="catalog" class="catalog"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2>Ajouter des émulateurs</h2>
+              <div class="row-gap">
+                <button class="btn primary" id="btn-detect">🔍 Détecter dans un dossier…</button>
+                <button class="btn" id="btn-add-emu">+ Ajouter manuellement</button>
+              </div>
+            </div>
+            <p class="hint">
+              Choisis le dossier qui contient tous tes émulateurs : RetroArch (avec ses cœurs), Dolphin, PCSX2, DuckStation, PPSSPP,
+              Cemu, Ryujinx, Azahar, melonDS, mGBA… sont reconnus automatiquement. Chaque émulateur obtient son propre onglet.
+            </p>
+          </div>
+          <p class="hint small" id="config-path"></p>
+        </div>
+
+        <div id="pane-emu" class="hidden"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Choix d'émulateur -->
+  <div id="modal" class="modal hidden">
+    <div class="modal-box">
+      <h2 id="modal-title">Choisir un émulateur</h2>
+      <div id="modal-choices"></div>
+      <label class="check"><input type="checkbox" id="modal-remember" checked /> Toujours utiliser cet émulateur pour cette console</label>
+      <div class="modal-actions"><button class="btn" id="modal-cancel">Annuler</button></div>
+    </div>
+  </div>
+
+  <div id="toasts"></div>
+  <script src="app.js"></script>
+</body>
+</html>

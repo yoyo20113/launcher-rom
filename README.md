@@ -1,0 +1,79 @@
+# Launcher ROM
+
+Un launcher qui rassemble tous tes émulateurs : tu choisis un jeu, il se lance tout seul avec le bon émulateur.
+
+## Lancer
+
+```bash
+npm install
+npm start
+```
+
+## Premier démarrage
+
+1. **Réglages → Dossiers de ROMs** : ajoute le ou les dossiers qui contiennent tes jeux.
+2. **Réglages → Émulateurs fournis → Tout installer** (ou « Installer » un par un). Le launcher télécharge la dernière version de chaque émulateur depuis sa source officielle, l'installe en mode portable et le configure tout seul.
+3. Retourne aux jeux et double-clique sur un jeu (ou appuie sur Entrée).
+
+Tu as déjà tes propres émulateurs ? Utilise **Détecter dans un dossier…** : Ryujinx, Project64, Mesen, mGBA, Snes9x, MAME, etc. sont aussi reconnus.
+
+### Émulateurs fournis
+
+| Émulateur | Consoles | Source |
+|---|---|---|
+| RetroArch + 7 cœurs | NES, SNES, N64, GB/GBC/GBA, Mega Drive, Master System, Game Gear, Arcade | buildbot.libretro.com |
+| DuckStation | PS1 | GitHub stenzek/duckstation |
+| PCSX2 | PS2 | GitHub PCSX2/pcsx2 |
+| Dolphin | GameCube, Wii | dolphin-emu.org |
+| PPSSPP | PSP | GitHub hrydgard/ppsspp |
+| melonDS | DS | GitHub melonDS-emu/melonDS |
+| Azahar | 3DS | GitHub azahar-emu/azahar |
+| Cemu | Wii U | GitHub cemu-project/Cemu |
+| Flycast | Dreamcast | GitHub flyinghead/flycast |
+
+Ils sont installés dans le dossier `emulateurs` des données de l'app (modifiable dans les réglages). **Mettre à jour** écrase le programme mais garde tes réglages et tes sauvegardes.
+
+⚠ **Les BIOS, clés et jeux ne sont pas fournis** : BIOS PS1/PS2 (à mettre dans le dossier `bios` de DuckStation / PCSX2), clés Wii U, jeux 3DS déchiffrés, BIOS Dreamcast pour certains jeux. La Switch n'est pas fournie (elle demande les clés et le firmware de ta console).
+
+## Déchiffreur Azahar
+
+L'onglet **🔓 Déchiffreur Azahar** (barre de gauche) déchiffre une ROM 3DS (`.3ds`, `.cci`, `.cxi`) et range la copie directement dans le dossier de ROMs choisi, sous le nom `Jeu (déchiffré).3ds`. La ROM d'origine n'est pas modifiée.
+
+- Les clés ne sont pas fournies : il faut ton `aes_keys.txt` (celui d'Azahar, dans `user\sysdata`, trouvé automatiquement s'il est installé par le launcher ; sinon bouton « Choisir… »).
+- Non pris en charge : `.cia`, jeux eShop à seed, clés fixes (message d'erreur explicite).
+- Une ROM déjà déchiffrée est simplement copiée.
+
+## Comment la console est reconnue
+
+- Par l'extension quand elle est unique : `.sfc` → Super Nintendo, `.gba` → GBA, `.nds`, `.rvz`, `.nsp`…
+- Par le nom du dossier pour les formats partagés (`.iso`, `.chd`, `.zip`…) : `ROMs\PS2\jeu.iso` → PS2.
+- Ou en forçant la console d'un dossier dans les réglages.
+
+Pour les jeux sur plusieurs fichiers, seul le fichier d'index est listé : le `.cue` (et non ses `.bin`), le `.gdi`, ou le `.m3u` d'un jeu multi-CD.
+
+## Jaquettes
+
+Mets une image (`.png`, `.jpg` ou `.webp`) qui porte **le même nom que la ROM** :
+- à côté de la ROM, ou
+- dans un sous-dossier `covers\` du dossier de la ROM, ou
+- dans `covers\` à la racine du dossier de ROMs.
+
+## Contrôles
+
+| Action | Clavier | Manette |
+|---|---|---|
+| Naviguer | Flèches | Croix / stick |
+| Lancer | Entrée / double-clic | A |
+| Console précédente / suivante | Page↑ / Page↓ | LB / RB |
+| Rechercher | `/` | |
+| Plein écran | F11 | |
+
+## Arguments des émulateurs
+
+`{rom}` chemin complet · `{romdir}` dossier de la ROM · `{romname}` nom sans extension · `{emudir}` dossier de l'émulateur.
+
+## Tests
+
+```bash
+npm test
+```

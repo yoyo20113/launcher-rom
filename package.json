@@ -1,0 +1,17 @@
+{
+  "name": "launcher-rom",
+  "version": "1.0.0",
+  "description": "Launcher qui rassemble tous tes émulateurs : choisis un jeu, il se lance tout seul.",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node test/smoke.js && node test/decrypt3ds.js"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0"
+  },
+  "dependencies": {
+    "7zip-bin": "^5.2.0"
+  }
+}
