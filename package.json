@@ -7,7 +7,7 @@
   "scripts": {
     "start": "electron .",
     "covers": "electron scripts/fetch-covers.js",
-    "test": "node test/smoke.js && node test/decrypt3ds.js && node test/coverdb.js"
+    "test": "node test/smoke.js && node test/decrypt3ds.js && node test/coverdb.js && node test/retroachievements.js"
   },
   "devDependencies": {
     "electron": "^33.2.0"

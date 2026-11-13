@@ -120,6 +120,20 @@
           </div>
 
           <div class="panel">
+            <div class="panel-head"><h2>RetroAchievements</h2></div>
+            <p class="hint">
+              Affiche les succès d'un jeu dans sa page. Les succès se débloquent dans l'émulateur (à connecter à ton compte dans ses propres réglages).
+              Compte gratuit sur retroachievements.org ; ta clé API est dans <em>Réglages → Clés</em> sur le site. Elle reste sur ton ordinateur.
+            </p>
+            <div class="ra-form">
+              <input id="ra-user" type="text" placeholder="Pseudo" autocomplete="off" spellcheck="false" />
+              <input id="ra-key" type="password" placeholder="Clé API" autocomplete="off" spellcheck="false" />
+              <button class="btn primary" id="ra-save">Enregistrer</button>
+              <span id="ra-msg" class="status"></span>
+            </div>
+          </div>
+
+          <div class="panel">
             <div class="panel-head">
               <h2>Émulateurs fournis</h2>
               <button class="btn primary" id="btn-install-all">⬇ Tout installer</button>
