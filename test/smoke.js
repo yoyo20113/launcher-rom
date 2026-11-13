@@ -75,8 +75,8 @@ assert.deepEqual(cmd.args, ['-L', path.join(emus, 'RetroArch') + '\\cores\\snes9
   const adapter = memoryAdapter();
   const store = createStore(adapter, { emulators: [], defaults: {}, stats: {}, romFolders: ['x'] });
   const reg = createRegistry(store);
-  assert.equal(reg.addDetected(found).length, 5);
-  assert.equal(reg.addDetected(found).length, 0, 'pas de doublon');
+  assert.equal(reg.addDetected(found).added.length, 5);
+  assert.equal(reg.addDetected(found).added.length, 0, 'pas de doublon');
   assert.equal(adapter.saved.emulators.length, 5, 'persisté');
   assert.deepEqual(adapter.saved.romFolders, ['x'], 'les autres clés sont conservées');
 
@@ -169,6 +169,39 @@ assert.deepEqual(installer.byId.retroarch.systems, ['nes', 'snes', 'n64', 'gb', 
   assert.deepEqual(extras.missingDependencies({ name: 'Flycast', exe: path.join(ex2, 'absent', 'flycast.exe') }), [], 'exécutable introuvable : déjà signalé ailleurs');
   fs.rmSync(path.join(ex2, 'azahar', 'user'), { recursive: true });
   assert.equal(extras.missingDependencies(emus2[3])[0].label, 'Clés / fichiers système 3DS');
+}
+
+// --- Émulateur ajouté à la main alors qu'il est déjà installé par le launcher ---
+{
+  const root = path.join(tmp, 'inst');
+  const installedDolphin = { id: 'a', name: 'Dolphin', exe: path.join(root, 'dolphin', 'Dolphin.exe'), args: '-b -e "{rom}"', systems: ['gamecube', 'wii'] };
+  const store2 = createStore(memoryAdapter(), { emulators: [installedDolphin], defaults: {}, stats: {}, installed: { dolphin: { dir: path.join(root, 'dolphin') } } });
+  const reg2 = createRegistry(store2);
+
+  // 1) entrée manuelle ailleurs sur le disque, avec des réglages perso
+  const manual = reg2.addBlank();
+  reg2.update(manual.id, { name: 'Mon Dolphin', exe: 'D:\\Jeux\\Dolphin\\Dolphin.exe', args: '-e "{rom}" --config Dolphin.Display.Fullscreen=True', systems: ['gamecube', 'wii', 'ps2'] });
+  reg2.setDefault('wii', manual.id);
+  const r = reg2.importIfInstalled(manual.id);
+  assert.equal(r.into.id, 'a');
+  const emus = store2.data.emulators;
+  assert.equal(emus.length, 1, 'pas de doublon');
+  assert.equal(emus[0].name, 'Dolphin', 'le nom installé est gardé');
+  assert.equal(emus[0].args, '-e "{rom}" --config Dolphin.Display.Fullscreen=True', 'arguments importés');
+  assert.deepEqual(emus[0].systems, ['gamecube', 'wii', 'ps2'], 'consoles fusionnées');
+  assert.equal(store2.data.defaults.wii, 'a', 'défaut repointé vers l\'installé');
+
+  // 2) un émulateur qui n'est pas installé par le launcher reste une entrée à part
+  const other = reg2.addBlank();
+  reg2.update(other.id, { exe: 'D:\\Jeux\\PCSX2\\pcsx2-qt.exe' });
+  assert.equal(reg2.importIfInstalled(other.id), null);
+  assert.equal(store2.data.emulators.length, 2);
+
+  // 3) « Détecter dans un dossier » : même fusion, sans doublon
+  const det = reg2.addDetected([{ id: 'z', name: 'Dolphin', exe: 'E:\\Emus\\Dolphin.exe', args: '-b -e "{rom}"', systems: ['gamecube', 'wii'] }]);
+  assert.equal(det.added.length, 0);
+  assert.equal(det.merged[0].into, 'Dolphin');
+  assert.equal(store2.data.emulators.length, 2);
 }
 
 // --- Vrai lancement avec cmd.exe comme "émulateur" ---

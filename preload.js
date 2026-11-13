@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld('api', {
   init: () => ipcRenderer.invoke('app:init'),
   saveConfig: (partial) => ipcRenderer.invoke('config:save', partial),
   updateEmulator: (id, patch) => ipcRenderer.invoke('registry:update', id, patch),
+  importIfInstalled: (id) => ipcRenderer.invoke('registry:importIfInstalled', id),
   removeEmulator: (id) => ipcRenderer.invoke('registry:remove', id),
   removeEmulatorAll: (ids, installedId, deleteFiles) => ipcRenderer.invoke('emulators:removeAll', { ids, installedId, deleteFiles }),
   missingDeps: (ids) => ipcRenderer.invoke('extras:missing', ids),

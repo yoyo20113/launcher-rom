@@ -243,6 +243,17 @@ async function renderEmulators() {
   renderEmuPane(groups[gi], exists[gi], deps[groups[gi][0].id] || []);
 }
 
+/** Émulateur déjà installé par le launcher : pas de doublon, ses réglages vont dans l'installé. */
+async function importIfInstalled(emu) {
+  const { result, config } = await api.importIfInstalled(emu.id);
+  state.config = config;
+  if (!result) return false;
+  state.tab = result.into.id;
+  toast(`${result.into.name} est déjà installé par le launcher : tes réglages y ont été importés (pas de doublon).`, 'ok', 7000);
+  renderEmulators();
+  return true;
+}
+
 function renderEmuPane(group, found, missing = []) {
   const pane = $('#pane-emu');
   const emus = state.config.emulators;
@@ -250,7 +261,7 @@ function renderEmuPane(group, found, missing = []) {
   const first = group[0];
 
   const cards = group.map((emu) => {
-    const exeInput = el('input', { value: emu.exe, placeholder: 'C:\\Emulateurs\\…\\emulateur.exe', oninput: (e) => edit(emu.id, { exe: e.target.value }) });
+    const exeInput = el('input', { value: emu.exe, placeholder: 'C:\\Emulateurs\\…\\emulateur.exe', oninput: (e) => edit(emu.id, { exe: e.target.value }), onchange: () => importIfInstalled(emu) });
     const chips = el('div', { class: 'chips' }, state.systems.map((s) => {
       const on = emu.systems.includes(s.id);
       return el('button', {
@@ -280,7 +291,7 @@ function renderEmuPane(group, found, missing = []) {
           const p = await api.pickExe();
           if (!p) return;
           state.config = await api.updateEmulator(emu.id, { exe: p });
-          renderEmulators();
+          if (!(await importIfInstalled(emu))) renderEmulators();
         } }, 'Parcourir…'),
         el('label', {}, 'Arguments'),
         el('input', { value: emu.args, oninput: (e) => edit(emu.id, { args: e.target.value }) }),
@@ -709,10 +720,14 @@ $('#btn-add-folder').onclick = async () => {
 $('#btn-detect').onclick = async () => {
   const p = await api.pickFolder('Choisir le dossier qui contient tes émulateurs');
   if (!p) return;
-  const { added, config } = await api.detectEmulators(p);
+  const { added, merged, config } = await api.detectEmulators(p);
   state.config = config;
   if (added.length) state.tab = added[0].id;
-  toast(added.length ? `${added.length} émulateur(s) ajouté(s) : ${added.map((e) => e.name).join(', ')}` : 'Aucun nouvel émulateur reconnu dans ce dossier.', added.length ? 'ok' : 'info', 6000);
+  else if (merged.length) state.tab = merged[0].intoId;
+  const parts = [];
+  if (added.length) parts.push(`${added.length} émulateur(s) ajouté(s) : ${added.map((e) => e.name).join(', ')}`);
+  if (merged.length) parts.push(`déjà installé par le launcher (réglages importés, pas de doublon) : ${merged.map((m) => m.into).join(', ')}`);
+  toast(parts.length ? parts.join(' · ') : 'Aucun nouvel émulateur reconnu dans ce dossier.', parts.length ? 'ok' : 'info', 7000);
   renderEmulators();
 };
 

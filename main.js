@@ -67,6 +67,7 @@ ipcMain.handle('registry:update', (_e, id, patch) => {
   registry.update(id, patch, { defer: true });
   return config;
 });
+ipcMain.handle('registry:importIfInstalled', (_e, id) => ({ result: registry.importIfInstalled(id), config }));
 ipcMain.handle('registry:remove', (_e, id) => {
   registry.remove(id);
   return config;
@@ -118,8 +119,8 @@ ipcMain.handle('dialog:exe', async () => {
 });
 
 ipcMain.handle('emulators:detect', (_e, folder) => {
-  const added = registry.addDetected(detectEmulators(folder));
-  return { added, config };
+  const { added, merged } = registry.addDetected(detectEmulators(folder));
+  return { added, merged, config };
 });
 
 // ---------- Émulateurs fournis ----------
@@ -157,7 +158,7 @@ ipcMain.handle('catalog:install', async (e, id) => {
     const { version, build, dir, emulators } = await installer.install(id, config.installRoot, send);
     latestCache.set(id, { at: Date.now(), latest: { version, build } });
     if (!emulators.length) throw new Error("L'archive a été extraite mais aucun exécutable reconnu n'a été trouvé.");
-    const added = registry.addDetected(emulators);
+    const { added } = registry.addDetected(emulators);
     store.update({ installed: { ...config.installed, [id]: { version, build, dir, date: Date.now() } } });
     return { ok: true, version, added, config };
   } catch (err) {
