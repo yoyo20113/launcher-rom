@@ -233,6 +233,9 @@ input:focus, select:focus { border-color: var(--accent); }
 }
 .dropzone:hover, .dropzone:focus, .dropzone.over { border-color: var(--accent); color: var(--text); }
 .dropzone.filled { border-style: solid; color: var(--text); }
+#ex-folder { max-width: 520px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ex-row { display: grid; grid-template-columns: 1.2fr 1.6fr auto; gap: 10px; padding: 8px 0; border-bottom: 1px solid #2a2e3a; align-items: center; font-size: 13px; }
+.ex-row .dest { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #dec-keys { max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #dec-progress { margin-bottom: 14px; }
 .btn:disabled { opacity: .45; cursor: not-allowed; }

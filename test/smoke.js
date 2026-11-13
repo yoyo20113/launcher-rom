@@ -6,6 +6,7 @@ const path = require('path');
 const assert = require('assert');
 const { scanLibrary } = require('../lib/scanner');
 const { detectEmulators, buildCommand, launch } = require('../lib/emulators');
+const extras = require('../lib/extras');
 const installer = require('../lib/installer');
 const { PROFILES } = require('../lib/profiles');
 const { createStore, memoryAdapter } = require('../lib/store');
@@ -123,6 +124,42 @@ assert.deepEqual(installer.byId.retroarch.systems, ['nes', 'snes', 'n64', 'gb', 
   assert.ok(installer.isUpToDate({ build: 'latest#9' }, ds));
   assert.ok(!installer.isUpToDate({ build: 'latest#8' }, ds));
 })().catch((e) => { console.error(e); process.exit(1); });
+
+// --- BIOS & clés : classement et copie vers les bons émulateurs ---
+{
+  const x = path.join(tmp, 'extras');
+  const put = (rel, size) => { const p = path.join(x, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, Buffer.alloc(size, 1)); };
+  put('scph5501.bin', 512 * 1024);               // BIOS PS1
+  put('Sony/scph70012.bin', 4 * 1024 * 1024);    // BIOS PS2 (sous-dossier)
+  put('keys.txt', 10);                           // Wii U
+  put('aes_keys.txt', 10);                       // 3DS
+  put('dc_boot.bin', 2 * 1024 * 1024);           // Dreamcast (pas d'émulateur configuré)
+  put('hasard.bin', 512 * 1024);                 // ignoré : nom inconnu
+  const ex2 = path.join(tmp, 'ex-emus');
+  const exe = (rel) => { const p = path.join(ex2, rel); touch(p); return p; };
+  const emus2 = [
+    { name: 'DuckStation', exe: exe('ds/duckstation-qt-x64-ReleaseLTCG.exe') },
+    { name: 'PCSX2', exe: exe('pcsx2/pcsx2-qt.exe') },
+    { name: 'Cemu', exe: exe('cemu/Cemu.exe') },
+    { name: 'Azahar / Citra', exe: exe('azahar/azahar.exe') },
+  ];
+  fs.mkdirSync(path.join(ex2, 'cemu', 'portable'));
+  const plan = extras.planExtras(x, emus2);
+  const by = Object.fromEntries(plan.map((i) => [i.name, i]));
+  assert.equal(plan.length, 5, 'hasard.bin ignoré');
+  assert.equal(by['scph5501.bin'].dest, path.join(ex2, 'ds', 'bios', 'scph5501.bin'));
+  assert.equal(by['scph70012.bin'].dest, path.join(ex2, 'pcsx2', 'bios', 'scph70012.bin'));
+  assert.equal(by['keys.txt'].dest, path.join(ex2, 'cemu', 'portable', 'keys.txt'), 'Cemu portable');
+  assert.equal(by['aes_keys.txt'].dest, path.join(ex2, 'azahar', 'user', 'sysdata', 'aes_keys.txt'));
+  assert.equal(by['dc_boot.bin'].status, 'no-emulator');
+  const res = extras.applyExtras(plan);
+  assert.equal(res.copied.length, 4);
+  assert.ok(fs.existsSync(by['aes_keys.txt'].dest));
+  const again = extras.planExtras(x, emus2);
+  assert.ok(again.filter((i) => i.status !== 'no-emulator').every((i) => i.status === 'same'), 'rien à refaire');
+  fs.writeFileSync(by['keys.txt'].dest, 'autre contenu');
+  assert.equal(extras.planExtras(x, emus2).find((i) => i.name === 'keys.txt').status, 'exists', 'jamais écrasé');
+}
 
 // --- Vrai lancement avec cmd.exe comme "émulateur" ---
 (async () => {

@@ -476,6 +476,50 @@ function renderSettings() {
   renderEmulators();
 }
 
+// ---------- BIOS & clés ----------
+const ex = { folder: null, items: [] };
+const EX_STATUS = {
+  new: ['ok', '✓ sera ajouté'],
+  same: ['', 'déjà présent'],
+  exists: ['warn', '⚠ existe déjà (différent, non écrasé)'],
+  'no-emulator': ['ko', '✗ émulateur absent'],
+};
+
+function renderExtras() {
+  $('#ex-folder').textContent = ex.folder || '';
+  const box = $('#ex-list');
+  if (!ex.folder) return box.replaceChildren();
+  if (!ex.items.length) {
+    box.replaceChildren(el('div', { class: 'none' }, 'Aucun BIOS ni clé reconnu dans ce dossier.'));
+  } else {
+    box.replaceChildren(...ex.items.map((it) => el('div', { class: 'ex-row' },
+      el('span', { title: it.src }, `${it.name} · ${it.label}`),
+      el('span', { class: 'dest', title: it.dest || '' }, it.emulator ? `→ ${it.emulator} : ${it.dest}` : `→ ajoute d'abord ${it.wanted} dans les réglages`),
+      el('span', { class: `status ${EX_STATUS[it.status][0]}` }, EX_STATUS[it.status][1]))));
+  }
+  $('#ex-apply').classList.toggle('hidden', !ex.items.some((i) => i.status === 'new'));
+}
+
+async function scanExtras(folder) {
+  const r = await api.scanExtras(folder);
+  if (!r.ok) return toast(r.error, 'error');
+  ex.folder = folder;
+  ex.items = r.items;
+  renderExtras();
+}
+
+$('#ex-pick').onclick = async () => {
+  const p = await api.pickFolder('Dossier contenant tes BIOS et clés');
+  if (p) scanExtras(p);
+};
+$('#ex-apply').onclick = async () => {
+  const r = await api.applyExtras(ex.folder);
+  if (!r.ok) return toast(r.error, 'error');
+  if (r.copied.length) toast(`${r.copied.length} fichier(s) ajouté(s)`, 'ok', 6000);
+  if (r.failed.length) toast(`Échec : ${r.failed.map((f) => `${f.name} (${f.error})`).join(', ')}`, 'error');
+  scanExtras(ex.folder);
+};
+
 // ---------- Déchiffreur Azahar ----------
 const dec = { input: null, busy: false, keys: null };
 
@@ -557,11 +601,14 @@ function showView(name) {
   if (name !== 'settings') state.view = name;
   $('#view-library').classList.toggle('hidden', state.view !== 'library');
   $('#view-decrypt').classList.toggle('hidden', state.view !== 'decrypt');
+  $('#view-extras').classList.toggle('hidden', state.view !== 'extras');
   $('#view-settings').classList.toggle('hidden', name !== 'settings');
   $('#btn-settings').classList.toggle('active', name === 'settings');
   $('#btn-decrypt').classList.toggle('active', state.view === 'decrypt' && name !== 'settings');
+  $('#btn-extras').classList.toggle('active', state.view === 'extras' && name !== 'settings');
   if (name === 'settings') renderSettings();
   if (name === 'decrypt') renderDecrypt();
+  if (name === 'extras') { if (ex.folder) scanExtras(ex.folder); else renderExtras(); }
   renderNav();
 }
 const inSettings = () => !$('#view-settings').classList.contains('hidden');
@@ -636,6 +683,7 @@ function endSettings() {
 }
 
 $('#btn-decrypt').onclick = () => showView('decrypt');
+$('#btn-extras').onclick = () => showView('extras');
 $('#btn-settings').onclick = () => showView('settings');
 $('#btn-empty-settings').onclick = () => showView('settings');
 $('#btn-back').onclick = endSettings;

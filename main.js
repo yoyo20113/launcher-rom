@@ -8,6 +8,7 @@ const { createStore, fileAdapter } = require('./lib/store');
 const { createRegistry } = require('./lib/registry');
 const installer = require('./lib/installer');
 const decrypt3ds = require('./lib/decrypt3ds');
+const extras = require('./lib/extras');
 
 const CONFIG_PATH = path.join(app.getPath('userData'), 'config.json');
 const DEFAULT_CONFIG = {
@@ -178,6 +179,17 @@ ipcMain.handle('emulators:open', (_e, id) => {
   } catch (err) {
     return { ok: false, error: err.message };
   }
+});
+
+// ---------- Fichiers complémentaires (BIOS, clés) ----------
+// L'interface ne fournit jamais de destination : on ré-analyse le dossier au moment de copier.
+ipcMain.handle('extras:scan', (_e, folder) => {
+  if (!folder || !fs.existsSync(folder)) return { ok: false, error: 'Dossier introuvable.' };
+  return { ok: true, items: extras.planExtras(folder, config.emulators) };
+});
+ipcMain.handle('extras:apply', (_e, folder) => {
+  if (!folder || !fs.existsSync(folder)) return { ok: false, error: 'Dossier introuvable.' };
+  return { ok: true, ...extras.applyExtras(extras.planExtras(folder, config.emulators)) };
 });
 
 // ---------- Déchiffreur Azahar (ROMs 3DS) ----------
