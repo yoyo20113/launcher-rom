@@ -9,6 +9,7 @@ const { createRegistry } = require('./lib/registry');
 const installer = require('./lib/installer');
 const decrypt3ds = require('./lib/decrypt3ds');
 const extras = require('./lib/extras');
+const userdata = require('./lib/userdata');
 
 const CONFIG_PATH = path.join(app.getPath('userData'), 'config.json');
 const DEFAULT_CONFIG = {
@@ -67,6 +68,7 @@ ipcMain.handle('registry:update', (_e, id, patch) => {
   registry.update(id, patch, { defer: true });
   return config;
 });
+ipcMain.handle('registry:importIfInstalled', (_e, id) => ({ result: registry.importIfInstalled(id), config }));
 ipcMain.handle('registry:remove', (_e, id) => {
   registry.remove(id);
   return config;
@@ -118,8 +120,8 @@ ipcMain.handle('dialog:exe', async () => {
 });
 
 ipcMain.handle('emulators:detect', (_e, folder) => {
-  const added = registry.addDetected(detectEmulators(folder));
-  return { added, config };
+  const { added, merged } = registry.addDetected(detectEmulators(folder));
+  return { added, merged, config };
 });
 
 // ---------- Émulateurs fournis ----------
@@ -157,7 +159,7 @@ ipcMain.handle('catalog:install', async (e, id) => {
     const { version, build, dir, emulators } = await installer.install(id, config.installRoot, send);
     latestCache.set(id, { at: Date.now(), latest: { version, build } });
     if (!emulators.length) throw new Error("L'archive a été extraite mais aucun exécutable reconnu n'a été trouvé.");
-    const added = registry.addDetected(emulators);
+    const { added } = registry.addDetected(emulators);
     store.update({ installed: { ...config.installed, [id]: { version, build, dir, date: Date.now() } } });
     return { ok: true, version, added, config };
   } catch (err) {
@@ -183,6 +185,19 @@ ipcMain.handle('emulators:open', (_e, id) => {
 
 // ---------- Fichiers complémentaires (BIOS, clés) ----------
 // L'interface ne fournit jamais de destination : on ré-analyse le dossier au moment de copier.
+// ---------- Import des réglages / sauvegardes d'un autre émulateur ----------
+// L'interface ne donne que l'id de l'émulateur cible et le dossier source : les chemins sont recalculés ici.
+const emuById = (id) => config.emulators.find((e) => e.id === id);
+ipcMain.handle('userdata:plan', (_e, { targetId, sourceDir }) => {
+  const t = emuById(targetId);
+  return t ? userdata.planImport(t, sourceDir) : { ok: false, error: 'Émulateur introuvable.' };
+});
+ipcMain.handle('userdata:apply', (_e, { targetId, sourceDir, ids, replaceIds }) => {
+  const t = emuById(targetId);
+  return t ? userdata.applyImport(t, sourceDir, { ids, replaceIds }) : { ok: false, error: 'Émulateur introuvable.' };
+});
+ipcMain.handle('userdata:can', (_e, ids) => Object.fromEntries(ids.map((id) => [id, userdata.canImport(emuById(id))])));
+
 // Fichiers requis manquants, par id d'émulateur (pour les onglets de réglages)
 ipcMain.handle('extras:missing', (_e, ids) => Object.fromEntries(ids.map((id) => [id, extras.missingDependencies(config.emulators.find((e) => e.id === id))])));
 ipcMain.handle('extras:scan', (_e, folder) => {

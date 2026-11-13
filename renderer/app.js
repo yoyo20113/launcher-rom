@@ -226,6 +226,7 @@ async function renderEmulators() {
   if (state.tab !== 'general' && !groups.some((g) => g.some((e) => e.id === state.tab))) state.tab = 'general';
   const exists = await api.exists(groups.map((g) => g[0].exe));
   const deps = await api.missingDeps(groups.map((g) => g[0].id));
+  const canImp = await api.canImport(groups.map((g) => g[0].id));
 
   $('#tabs').replaceChildren(
     el('button', { class: `tab${state.tab === 'general' ? ' active' : ''}`, role: 'tab', onclick: () => { state.tab = 'general'; renderEmulators(); } }, '⚙ Général'),
@@ -240,17 +241,91 @@ async function renderEmulators() {
   $('#pane-emu').classList.toggle('hidden', state.tab === 'general');
   if (state.tab === 'general') return;
   const gi = groups.findIndex((g) => g.some((e) => e.id === state.tab));
-  renderEmuPane(groups[gi], exists[gi], deps[groups[gi][0].id] || []);
+  renderEmuPane(groups[gi], exists[gi], deps[groups[gi][0].id] || [], !!canImp[groups[gi][0].id] && !!installedEntryFor(groups[gi][0]));
 }
 
-function renderEmuPane(group, found, missing = []) {
+// ---------- Import des réglages d'un autre émulateur ----------
+// state.importUI = { targetId, sourceDir, plan, use: {id: bool}, replace: {id: bool} }
+function fmtSize(bytes) {
+  return bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} Mo` : `${Math.max(1, Math.round(bytes / 1024))} Ko`;
+}
+
+async function startImport(targetId, sourceDir) {
+  const plan = await api.planImport(targetId, sourceDir);
+  if (!plan.ok) {
+    state.importUI = null;
+    toast(plan.error, 'error', 9000);
+    return renderEmulators();
+  }
+  state.tab = targetId;
+  state.importUI = {
+    targetId, sourceDir, plan,
+    use: Object.fromEntries(plan.items.map((i) => [i.id, i.files.new + i.files.diff > 0])),
+    replace: {},
+  };
+  renderEmulators();
+}
+
+function importPanel(ui) {
+  const { plan } = ui;
+  const anything = plan.items.some((i) => ui.use[i.id]);
+  return el('div', { class: 'import-box' },
+    el('h3', { class: 'emu-sub' }, 'Importer les réglages et sauvegardes'),
+    el('p', { class: 'hint' }, 'Depuis : ', el('code', {}, plan.srcRoot), ' → vers : ', el('code', {}, plan.destRoot),
+      '. Ferme les deux émulateurs avant d’importer. Rien n’est écrasé sans que tu le coches ; un fichier remplacé est gardé en « .bak-launcher ».'),
+    ...plan.items.map((i) => {
+      const f = i.files;
+      const parts = [];
+      if (f.new) parts.push(`${f.new} nouveau(x)`);
+      if (f.diff) parts.push(`${f.diff} différent(s)`);
+      if (f.same) parts.push(`${f.same} identique(s)`);
+      return el('div', { class: 'import-row' },
+        el('label', { class: 'check' },
+          el('input', { type: 'checkbox', checked: !!ui.use[i.id], onchange: (e) => { ui.use[i.id] = e.target.checked; renderEmulators(); } }),
+          el('strong', {}, i.label)),
+        el('span', { class: 'dest' }, `${parts.join(' · ') || 'rien à importer'}${f.bytes ? ` · ${fmtSize(f.bytes)}` : ''}`),
+        f.diff ? el('label', { class: 'check' },
+          el('input', { type: 'checkbox', checked: !!ui.replace[i.id], onchange: (e) => { ui.replace[i.id] = e.target.checked; } }),
+          'Remplacer les différents') : el('span', {}));
+    }),
+    el('div', { class: 'emu-actions' },
+      el('button', { class: 'btn primary', disabled: !anything, onclick: runImport }, 'Importer la sélection'),
+      el('button', { class: 'btn', onclick: () => { state.importUI = null; renderEmulators(); } }, 'Annuler')));
+}
+
+async function runImport() {
+  const ui = state.importUI;
+  if (!ui) return;
+  const ids = ui.plan.items.filter((i) => ui.use[i.id]).map((i) => i.id);
+  const replaceIds = ids.filter((id) => ui.replace[id]);
+  const r = await api.applyImport(ui.targetId, ui.sourceDir, ids, replaceIds);
+  if (!r.ok) return toast(r.error, 'error', 9000);
+  state.importUI = null;
+  const msg = `${r.copied} fichier(s) importé(s)${r.replaced ? `, ${r.replaced} remplacé(s) (anciens gardés en .bak-launcher)` : ''}${r.skipped ? `, ${r.skipped} ignoré(s)` : ''}`;
+  toast(r.failed.length ? `${msg} · échecs : ${r.failed.map((x) => x.file).join(', ')}` : msg, r.failed.length ? 'error' : 'ok', 9000);
+  renderEmulators();
+}
+
+/** Émulateur déjà installé par le launcher : pas de doublon, ses réglages vont dans l'installé. */
+async function importIfInstalled(emu) {
+  const { result, config } = await api.importIfInstalled(emu.id);
+  state.config = config;
+  if (!result) return false;
+  state.tab = result.into.id;
+  toast(`${result.into.name} est déjà installé par le launcher : tes réglages y ont été importés (pas de doublon). Aperçu de l'import de ses réglages et sauvegardes ci-dessous.`, 'ok', 9000);
+  if (result.fromDir) await startImport(result.into.id, result.fromDir);
+  else renderEmulators();
+  return true;
+}
+
+function renderEmuPane(group, found, missing = [], canImportHere = false) {
   const pane = $('#pane-emu');
   const emus = state.config.emulators;
   const edit = async (id, patch) => { state.config = await api.updateEmulator(id, patch); };
   const first = group[0];
 
   const cards = group.map((emu) => {
-    const exeInput = el('input', { value: emu.exe, placeholder: 'C:\\Emulateurs\\…\\emulateur.exe', oninput: (e) => edit(emu.id, { exe: e.target.value }) });
+    const exeInput = el('input', { value: emu.exe, placeholder: 'C:\\Emulateurs\\…\\emulateur.exe', oninput: (e) => edit(emu.id, { exe: e.target.value }), onchange: () => importIfInstalled(emu) });
     const chips = el('div', { class: 'chips' }, state.systems.map((s) => {
       const on = emu.systems.includes(s.id);
       return el('button', {
@@ -280,7 +355,7 @@ function renderEmuPane(group, found, missing = []) {
           const p = await api.pickExe();
           if (!p) return;
           state.config = await api.updateEmulator(emu.id, { exe: p });
-          renderEmulators();
+          if (!(await importIfInstalled(emu))) renderEmulators();
         } }, 'Parcourir…'),
         el('label', {}, 'Arguments'),
         el('input', { value: emu.args, oninput: (e) => edit(emu.id, { args: e.target.value }) }),
@@ -318,6 +393,12 @@ function renderEmuPane(group, found, missing = []) {
       el('strong', {}, `⚠ ${m.label} manquant`), ` — ${m.why}.`,
       el('div', { class: 'dep-path' }, `À placer dans : ${m.dest}`),
       el('button', { class: 'btn small', onclick: () => showView('extras') }, '📦 Ajouter depuis un dossier…'))),
+    ...(canImportHere ? [state.importUI?.targetId === first.id
+      ? importPanel(state.importUI)
+      : el('div', { class: 'emu-actions' }, el('button', { class: 'btn', onclick: async () => {
+          const p = await api.pickFolder(`Dossier de l'autre ${groupLabel(group)} (celui de son exécutable)`);
+          if (p) startImport(first.id, p);
+        } }, '📥 Importer les réglages d\'un autre émulateur…'))] : []),
     el('div', { class: 'emu-actions' },
       el('button', { class: 'btn primary', disabled: !found, onclick: async () => {
         const r = await api.openEmulator(first.id);
@@ -709,11 +790,17 @@ $('#btn-add-folder').onclick = async () => {
 $('#btn-detect').onclick = async () => {
   const p = await api.pickFolder('Choisir le dossier qui contient tes émulateurs');
   if (!p) return;
-  const { added, config } = await api.detectEmulators(p);
+  const { added, merged, config } = await api.detectEmulators(p);
   state.config = config;
   if (added.length) state.tab = added[0].id;
-  toast(added.length ? `${added.length} émulateur(s) ajouté(s) : ${added.map((e) => e.name).join(', ')}` : 'Aucun nouvel émulateur reconnu dans ce dossier.', added.length ? 'ok' : 'info', 6000);
-  renderEmulators();
+  else if (merged.length) state.tab = merged[0].intoId;
+  const toImport = merged.find((m) => m.fromDir);
+  const parts = [];
+  if (added.length) parts.push(`${added.length} émulateur(s) ajouté(s) : ${added.map((e) => e.name).join(', ')}`);
+  if (merged.length) parts.push(`déjà installé par le launcher (réglages importés, pas de doublon) : ${merged.map((m) => m.into).join(', ')}`);
+  toast(parts.length ? parts.join(' · ') : 'Aucun nouvel émulateur reconnu dans ce dossier.', parts.length ? 'ok' : 'info', 7000);
+  if (toImport) await startImport(toImport.intoId, toImport.fromDir);
+  else renderEmulators();
 };
 
 $('#btn-add-emu').onclick = async () => {

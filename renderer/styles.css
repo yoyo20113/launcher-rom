@@ -168,6 +168,9 @@ input:focus, select:focus { border-color: var(--accent); }
 .cat .tags { display: flex; flex-wrap: wrap; gap: 4px; }
 .cat .tag { font-size: 11px; padding: 1px 7px; border-radius: 10px; color: #fff; }
 .cat .note { color: var(--muted); font-size: 12px; }
+.import-box { border: 1px solid var(--line, #2a2e3a); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; }
+.import-row { display: grid; grid-template-columns: 1fr 1.2fr auto; gap: 10px; align-items: center; padding: 6px 0; font-size: 13px; }
+.import-row .dest { color: var(--muted); }
 .dep-warn { border: 1px solid #f0b45b; background: rgba(240, 180, 91, .08); color: #f0b45b; border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; font-size: 13px; display: grid; gap: 6px; justify-items: start; }
 .dep-path { color: var(--muted); font-size: 12px; word-break: break-all; }
 .cat .bios { color: #f0b45b; font-size: 12px; }
