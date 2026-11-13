@@ -576,10 +576,14 @@ function renderExtras() {
   $('#ex-folder').textContent = ex.folder || '';
   const box = $('#ex-list');
   if (!ex.folder) return box.replaceChildren();
+  // Ce qui est déjà en place (identique) n'est pas affiché
+  const todo = ex.items.filter((i) => i.status !== 'same');
   if (!ex.items.length) {
     box.replaceChildren(el('div', { class: 'none' }, 'Aucun BIOS ni clé reconnu dans ce dossier.'));
+  } else if (!todo.length) {
+    box.replaceChildren(el('div', { class: 'none' }, `✓ Tout est déjà en place (${ex.items.length} fichier(s) déjà ajouté(s)).`));
   } else {
-    box.replaceChildren(...ex.items.map((it) => el('div', { class: 'ex-row' },
+    box.replaceChildren(...todo.map((it) => el('div', { class: 'ex-row' },
       el('span', { title: it.src }, `${it.name} · ${it.label}`),
       el('span', { class: 'dest', title: it.dest || '' }, it.status === 'manual' ? `→ ${it.emulator} : ${it.how}` : it.emulator ? `→ ${it.emulator} : ${it.dest}` : `→ ajoute d'abord ${it.wanted} dans les réglages`),
       el('span', { class: `status ${EX_STATUS[it.status][0]}` }, EX_STATUS[it.status][1]))));
