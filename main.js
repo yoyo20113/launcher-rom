@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { SYSTEMS, byId } = require('./lib/systems');
@@ -13,6 +13,7 @@ const userdata = require('./lib/userdata');
 const { createGameMeta } = require('./lib/gamemeta');
 const gamelists = require('./lib/gamelists');
 const { createRetroAchievements } = require('./lib/retroachievements');
+const { createRaConnect } = require('./lib/raconnect');
 
 const CONFIG_PATH = path.join(app.getPath('userData'), 'config.json');
 const DEFAULT_CONFIG = {
@@ -29,6 +30,17 @@ const config = store.data; // objet vivant, partagé avec le registre
 const registry = createRegistry(store);
 const gameMeta = createGameMeta(store, path.join(app.getPath('userData'), 'covers'));
 const retro = createRetroAchievements({ store, cacheDir: path.join(app.getPath('userData'), 'cache') });
+// Compte RetroAchievements des émulateurs : jeton chiffré par Windows (le mot de passe n'est jamais gardé)
+const raConnect = createRaConnect({
+  store,
+  protect: {
+    encrypt: (s) => {
+      if (!safeStorage.isEncryptionAvailable()) throw new Error('Chiffrement Windows indisponible.');
+      return safeStorage.encryptString(s).toString('base64');
+    },
+    decrypt: (s) => safeStorage.decryptString(Buffer.from(s, 'base64')),
+  },
+});
 const saveConfig = () => store.update({});
 
 let win;
@@ -71,6 +83,7 @@ ipcMain.handle('config:save', (_e, partial) => {
 
 ipcMain.handle('registry:update', (_e, id, patch) => {
   registry.update(id, patch, { defer: true });
+  if (patch?.exe) raConnect.sync(config.emulators.find((e) => e.id === id)); // exécutable choisi à la main
   return config;
 });
 ipcMain.handle('registry:importIfInstalled', (_e, id) => ({ result: registry.importIfInstalled(id), config }));
@@ -126,7 +139,7 @@ ipcMain.handle('dialog:exe', async () => {
 
 ipcMain.handle('emulators:detect', (_e, folder) => {
   const { added, merged } = registry.addDetected(detectEmulators(folder));
-  return { added, merged, config };
+  return { added, merged, ra: raConnect.syncAll(added), config };
 });
 
 // ---------- Émulateurs fournis ----------
@@ -166,7 +179,7 @@ ipcMain.handle('catalog:install', async (e, id) => {
     if (!emulators.length) throw new Error("L'archive a été extraite mais aucun exécutable reconnu n'a été trouvé.");
     const { added } = registry.addDetected(emulators);
     store.update({ installed: { ...config.installed, [id]: { version, build, dir, date: Date.now() } } });
-    return { ok: true, version, added, config };
+    return { ok: true, version, added, ra: raConnect.syncAll(added), config };
   } catch (err) {
     send({ phase: 'Erreur', pct: null });
     return { ok: false, error: err.message };
@@ -178,6 +191,7 @@ ipcMain.handle('catalog:install', async (e, id) => {
 /** Ouvre l'émulateur seul (sans ROM), pour ses propres réglages. */
 function openEmulator(emu) {
   if (!emu || !emu.exe || !fs.existsSync(emu.exe)) return { ok: false, error: 'Exécutable introuvable.' };
+  raConnect.sync(emu);
   try {
     const child = require('child_process').spawn(emu.exe, [], { cwd: path.dirname(emu.exe), detached: true, stdio: 'ignore' });
     child.once('error', () => {});
@@ -227,6 +241,16 @@ ipcMain.handle('ra:save', async (_e, { user, key }) => {
   return r;
 });
 ipcMain.handle('ra:game', (_e, game) => retro.forGame(game));
+// Connexion des émulateurs : le mot de passe ne sert qu'à obtenir le jeton, il n'est pas gardé
+ipcMain.handle('ra:connectStatus', () => ({ ...raConnect.status(), emulators: raConnect.syncAll() }));
+ipcMain.handle('ra:connect', async (_e, { user, password }) => {
+  try {
+    return await raConnect.login(user, password);
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});
+ipcMain.handle('ra:disconnect', () => { raConnect.logout(); return { ok: true }; });
 ipcMain.handle('game:clearCover', (_e, gamePath) => {
   gameMeta.clearCover(gamePath);
   return config;
@@ -372,6 +396,7 @@ ipcMain.handle('game:launch', async (_e, { game, emulatorId, remember }) => {
   const r = registry.resolveForLaunch(game.system, emulatorId, remember);
   if (r.error) return { ok: false, error: r.error };
   if (r.choose) return { ok: false, choose: r.choose, systemName: r.systemName };
+  raConnect.sync(r.emulator); // compte RetroAchievements (émulateur ouvert pour la première fois depuis, etc.)
   try {
     await launch(r.emulator, game.path, (ms) => {
       registry.addPlaytime(game.path, ms);
@@ -397,6 +422,8 @@ if (!app.requestSingleInstanceLock()) {
     // Nettoie les téléchargements interrompus d'une session précédente
     fs.rmSync(path.join(config.installRoot, '_telechargements'), { recursive: true, force: true });
     createWindow();
+    // Émulateurs ouverts une première fois depuis la dernière fois : on les connecte au compte RetroAchievements
+    setTimeout(() => raConnect.syncAll(), 2000);
   });
 }
 app.on('before-quit', () => store.flush());

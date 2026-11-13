@@ -467,6 +467,118 @@ test(async () => {
   for (const [k, v] of Object.entries(env)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
 }
 
+// --- Compte RetroAchievements connecté dans les émulateurs ---
+{
+  const ra = require('../lib/raconnect');
+  const env = { APPDATA: process.env.APPDATA, LOCALAPPDATA: process.env.LOCALAPPDATA, USERPROFILE: process.env.USERPROFILE, HOME: process.env.HOME };
+  const home = path.join(tmp, 'home-ra');
+  Object.assign(process.env, { APPDATA: path.join(home, 'Roaming'), LOCALAPPDATA: path.join(home, 'Local'), USERPROFILE: home, HOME: home });
+
+  // DuckStation : jeton chiffré, complété par des zéros jusqu'à 16 octets ; relisible avec la même clé seulement
+  const tok = 'AbCdEf0123456789xyz';
+  const enc = ra.duckstationEncrypt(tok, 'Joueur', true);
+  assert.equal(Buffer.from(enc, 'base64').length, 32);
+  assert.equal(ra.duckstationDecrypt(enc, 'Joueur', true), tok);
+  assert.notEqual(ra.duckstationDecrypt(enc, 'Autre', true), tok, 'le pseudo sert de sel');
+  const guid = () => '0f1e2d3c-aaaa-bbbb-cccc-0123456789ab';
+  assert.notEqual(ra.duckstationEncrypt(tok, 'Joueur', false, guid), enc, 'hors mode portable, la machine compte aussi');
+  assert.equal(ra.duckstationDecrypt(ra.duckstationEncrypt(tok, 'Joueur', false, guid), 'Joueur', false, guid), tok);
+
+  // Faux émulateurs installés en mode portable
+  const emuRoot = path.join(tmp, 'emus-ra');
+  const mk = (dir, exe, files = {}) => {
+    touch(path.join(emuRoot, dir, exe));
+    for (const [f, c] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(emuRoot, dir, f)), { recursive: true }); fs.writeFileSync(path.join(emuRoot, dir, f), c); }
+    return { id: dir, name: dir, exe: path.join(emuRoot, dir, exe) };
+  };
+  const read = (dir, f) => fs.readFileSync(path.join(emuRoot, dir, f), 'utf8');
+  const emus = [
+    mk('ra', 'retroarch.exe', { 'retroarch.cfg': 'video_fullscreen = "false"\ncheevos_enable = "false"\n' }),
+    { ...mk('ra', 'retroarch.exe'), id: 'ra-2' },                                        // 2e cœur, même exécutable
+    mk('duck', 'duckstation-qt-x64-ReleaseLTCG.exe', { 'settings.ini': '[Main]\nA = 1\n\n[Cheevos]\nEnabled = false\n' }),
+    mk('pcsx2', 'pcsx2-qt.exe', { 'portable.ini': '', 'inis/PCSX2.ini': '[UI]\nX = 1\n' }),
+    mk('dolphin', 'Dolphin.exe', { 'portable.txt': '', 'User/Config/Dolphin.ini': '[General]\n' }),
+    mk('ppsspp', 'PPSSPPWindows64.exe', { 'memstick/PSP/SYSTEM/ppsspp.ini': '[General]\nA = 1\n' }),
+    mk('flycast', 'flycast.exe', { 'emu.cfg': '[config]\nrend.Resolution = 480\n' }),
+    mk('cemu', 'Cemu.exe', { 'portable/settings.xml': '<content/>' }),               // pas de RetroAchievements
+  ];
+  touch(path.join(emuRoot, 'pcsx2b', 'pcsx2-qt.exe'));                                // jamais ouvert : pas de réglages
+  touch(path.join(emuRoot, 'pcsx2b', 'portable.ini'));
+  emus.push({ id: 'pcsx2b', exe: path.join(emuRoot, 'pcsx2b', 'pcsx2-qt.exe') });
+
+  const store4 = createStore(memoryAdapter(), { emulators: emus });
+  const protect = { encrypt: (s) => `chiffré:${Buffer.from(s).toString('hex')}`, decrypt: (s) => Buffer.from(s.slice(8), 'hex').toString() };
+  const calls = [];
+  const fakeFetch = async (url, opts) => {
+    calls.push({ url, opts });
+    const p = new URLSearchParams(opts.body);
+    const ok = p.get('r') === 'login2' && p.get('u').toLowerCase() === 'joueur' && p.get('p') === 'secret';
+    return { status: ok ? 200 : 401, json: async () => (ok ? { Success: true, User: 'Joueur', Token: tok } : { Success: false, Error: 'Invalid user/password combination.' }) };
+  };
+  let isOpen = () => false;
+  const rc = ra.createRaConnect({ store: store4, protect, fetchImpl: fakeFetch, running: (exe) => isOpen(exe) });
+  assert.deepEqual(rc.syncAll(), [], 'pas de compte : rien à faire');
+
+  test(async () => {
+    const bad = await rc.login('joueur', 'faux');
+    assert.equal(bad.ok, false);
+    assert.equal(bad.error, 'Pseudo ou mot de passe incorrect.');
+    assert.equal(rc.status().connected, false);
+
+    const r = await rc.login('joueur', 'secret');
+    assert.equal(r.ok, true);
+    assert.equal(r.user, 'Joueur', 'pseudo tel que renvoyé par le site');
+    assert.equal(calls[1].opts.method, 'POST', 'mot de passe dans le corps de la requête, pas dans l\'adresse');
+    assert.ok(!calls[1].url.includes('secret'));
+    const saved = JSON.stringify(store4.data);
+    assert.ok(!saved.includes('secret'), 'mot de passe jamais enregistré');
+    assert.ok(!saved.includes(tok) && store4.data.raLogin.token.startsWith('chiffré:'), 'jeton enregistré chiffré');
+
+    const st = Object.fromEntries(r.emulators.map((e) => [e.id, e.status]));
+    assert.deepEqual(st, { ra: 'connected', duck: 'connected', pcsx2: 'connected', dolphin: 'connected', ppsspp: 'connected', flycast: 'connected', pcsx2b: 'noconfig' });
+    assert.equal(r.emulators.filter((e) => e.name === 'RetroArch').length, 1, 'RetroArch une seule fois');
+
+    assert.match(read('ra', 'retroarch.cfg'), /video_fullscreen = "false"\ncheevos_enable = "true"\n[\s\S]*cheevos_username = "Joueur"\ncheevos_token = "AbCdEf0123456789xyz"\ncheevos_password = ""/);
+    const duck = read('duck', 'settings.ini');
+    assert.match(duck, /\[Cheevos\]\nEnabled = true\nUsername = Joueur\nToken = (\S+)\nLoginTimestamp = \d+/);
+    assert.equal(ra.duckstationDecrypt(duck.match(/Token = (\S+)/)[1], 'Joueur', true), tok, 'DuckStation portable : relisible');
+    assert.match(read('pcsx2', 'inis/PCSX2.ini'), /\[Achievements\]\nEnabled = true\nUsername = Joueur\nToken = AbCdEf0123456789xyz\nLoginTimestamp = \d+/);
+    assert.equal(read('dolphin', 'User/Config/RetroAchievements.ini'), '[Achievements]\nEnabled = True\nUsername = Joueur\nApiToken = AbCdEf0123456789xyz\n');
+    assert.match(read('ppsspp', 'memstick/PSP/SYSTEM/ppsspp.ini'), /\[Achievements\]\nAchievementsEnable = True\nAchievementsUserName = Joueur/);
+    assert.equal(read('ppsspp', 'memstick/PSP/SYSTEM/ppsspp_retroachievements.dat'), tok);
+    assert.match(read('flycast', 'emu.cfg'), /\[achievements\]\nEnabled = yes\nUserName = Joueur\nToken = AbCdEf0123456789xyz/);
+    assert.equal(read('duck', 'settings.ini.bak-launcher'), '[Main]\nA = 1\n\n[Cheevos]\nEnabled = false\n', 'ancien fichier gardé');
+    assert.equal(read('cemu', 'portable/settings.xml'), '<content/>', 'émulateur sans RetroAchievements : pas touché');
+
+    // Deuxième passage : rien n'est réécrit
+    const before = read('duck', 'settings.ini');
+    assert.ok(rc.syncAll().every((e) => ['already', 'noconfig'].includes(e.status)));
+    assert.equal(read('duck', 'settings.ini'), before);
+
+    // PCSX2 ouvert une première fois depuis : connecté au passage suivant, mais pas pendant qu'il tourne
+    fs.mkdirSync(path.join(emuRoot, 'pcsx2b', 'inis'));
+    fs.writeFileSync(path.join(emuRoot, 'pcsx2b', 'inis', 'PCSX2.ini'), '[UI]\n');
+    isOpen = (exe) => exe.includes('pcsx2b');
+    assert.equal(rc.sync(emus.at(-1)).status, 'running');
+    assert.equal(read('pcsx2b', 'inis/PCSX2.ini'), '[UI]\n');
+    isOpen = () => false;
+    assert.equal(rc.sync(emus.at(-1)).status, 'connected');
+
+    // Déjà connecté à ce compte dans l'émulateur lui-même (PCSX2 a rangé le jeton ailleurs) : on n'y touche pas
+    fs.writeFileSync(path.join(emuRoot, 'pcsx2b', 'inis', 'PCSX2.ini'), '[Achievements]\nUsername = joueur\nLoginTimestamp = 1\n');
+    assert.equal(rc.sync(emus.at(-1)).status, 'already');
+    // Connecté à un autre compte : remplacé par le compte du launcher
+    fs.writeFileSync(path.join(emuRoot, 'flycast', 'emu.cfg'), '[achievements]\nEnabled = yes\nUserName = Autre\nToken = zzz\n');
+    assert.equal(rc.sync(emus.find((e) => e.id === 'flycast')).status, 'connected');
+    assert.match(read('flycast', 'emu.cfg'), /UserName = Joueur\nToken = AbCdEf0123456789xyz/);
+
+    rc.logout();
+    assert.equal(rc.status().connected, false);
+    assert.equal(rc.sync(emus[0]), null);
+    for (const [k, v] of Object.entries(env)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  });
+}
+
 // --- Vrai lancement avec cmd.exe comme "émulateur" ---
 (async () => {
   // Faux émulateur = node + petit script qui écrit l'argument reçu dans un fichier
