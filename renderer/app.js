@@ -37,13 +37,32 @@ function toast(msg, type = 'info', ms = 4000) {
 // ---------- Bibliothèque ----------
 async function rescan(silent = false) {
   const { games, unknown, missingFolders } = await api.scan();
-  state.games = games;
+  state.games = games.map((g) => ({ ...g, origName: g.name, origCover: g.cover }));
+  decorateGames();
   const parts = [`${games.length} jeu${games.length > 1 ? 'x' : ''}`];
   if (unknown.length) parts.push(`${unknown.length} fichier(s) non reconnu(s)`);
   if (missingFolders.length) parts.push(`dossier(s) introuvable(s) : ${missingFolders.join(', ')}`);
   $('#scan-info').textContent = state.config.romFolders.length ? parts.join(' · ') : '';
   if (unknown.length) console.info('Fichiers non reconnus :', unknown);
   if (!silent) toast(`Scan terminé : ${parts.join(' · ')}`, 'ok');
+  renderNav();
+  renderGrid();
+}
+
+/** Applique les noms et images personnalisés (clic droit) puis retrie par nom. */
+function decorateGames() {
+  const ov = state.config.overrides || {};
+  for (const g of state.games) {
+    g.name = ov[g.path]?.name || g.origName;
+    g.cover = ov[g.path]?.cover || g.origCover;
+  }
+  state.games.sort((a, b) => a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' }));
+}
+
+/** Après une modification (nom, image) : met à jour la config et réaffiche la grille. */
+function applyConfig(config) {
+  state.config = config;
+  decorateGames();
   renderNav();
   renderGrid();
 }
@@ -105,6 +124,7 @@ function cardFor(g, i) {
     'data-i': i,
     onclick: () => select(i),
     ondblclick: () => launchGame(g),
+    oncontextmenu: (e) => { e.preventDefault(); select(i, false); showCtx(g, e.clientX, e.clientY); },
   },
     el('div', { class: 'cover' }, cover, el('div', { class: 'play', onclick: (e) => { e.stopPropagation(); launchGame(g); } }, '▶')),
     el('div', { class: 'title' }, g.name),
@@ -134,6 +154,69 @@ function select(i, scroll = true) {
 
 function gridColumns() {
   return getComputedStyle($('#grid')).gridTemplateColumns.split(' ').length || 1;
+}
+
+// ---------- Menu clic droit d'un jeu ----------
+const hideCtx = () => $('#ctx').classList.add('hidden');
+
+function showCtx(game, x, y) {
+  const ov = state.config.overrides?.[game.path] || {};
+  const item = (label, fn) => el('button', { role: 'menuitem', onclick: () => { hideCtx(); fn(); } }, label);
+  const menu = $('#ctx');
+  menu.replaceChildren(
+    item('✏ Modifier le nom', () => renameGame(game)),
+    item("🖼 Modifier l'image", () => pickCover(game)),
+    item("⚙ Modifier les paramètres dans l'émulateur", () => openGameEmulator(game)),
+    ov.name || ov.cover ? el('hr') : null,
+    ov.name ? item("↺ Rétablir le nom d'origine", async () => applyConfig(await api.setGameName(game.path, ''))) : null,
+    ov.cover ? item("↺ Rétablir l'image d'origine", async () => applyConfig(await api.clearGameCover(game.path))) : null);
+  menu.classList.remove('hidden');
+  const r = menu.getBoundingClientRect();
+  menu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - r.width - 8))}px`;
+  menu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - r.height - 8))}px`;
+  menu.querySelector('button')?.focus();
+}
+document.addEventListener('click', hideCtx);
+window.addEventListener('blur', hideCtx);
+$('#grid').addEventListener('scroll', hideCtx);
+
+function askName(current) {
+  return new Promise((resolve) => {
+    const modal = $('#rename-modal');
+    const input = $('#rename-input');
+    const done = (v) => { modal.classList.add('hidden'); resolve(v); };
+    input.value = current;
+    modal.classList.remove('hidden');
+    input.focus();
+    input.select();
+    $('#rename-ok').onclick = () => done(input.value);
+    $('#rename-cancel').onclick = () => done(null);
+    input.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); done(input.value); } };
+  });
+}
+
+async function renameGame(game) {
+  const name = await askName(game.name);
+  if (name === null) return;
+  applyConfig(await api.setGameName(game.path, name));
+}
+
+async function pickCover(game) {
+  const r = await api.pickGameCover(game.path);
+  if (r.canceled) return;
+  if (!r.ok) return toast(r.error, 'error');
+  applyConfig(r.config);
+  toast(`Image de « ${game.name} » modifiée`, 'ok');
+}
+
+async function openGameEmulator(game, emulatorId) {
+  const r = await api.openGameEmulator(game, emulatorId);
+  if (r.choose) {
+    const choice = await chooseEmulator(r.systemName, r.choose);
+    return choice ? openGameEmulator(game, choice.id) : undefined;
+  }
+  if (!r.ok) return toast(r.error, 'error');
+  toast(`${r.emulator} ouvert : retrouve « ${game.name} » dans sa liste (clic droit → propriétés / réglages du jeu).`, 'ok', 8000);
 }
 
 // ---------- Lancement ----------
@@ -723,6 +806,8 @@ function cycleSystem(dir) {
 document.addEventListener('keydown', (e) => {
   const typing = e.target.matches('input, select, textarea');
   if (e.key === 'Escape') {
+    if (!$('#ctx').classList.contains('hidden')) return hideCtx();
+    if (!$('#rename-modal').classList.contains('hidden')) return $('#rename-cancel').click();
     if (!$('#modal').classList.contains('hidden')) return $('#modal-cancel').click();
     if (inSettings()) return endSettings();
     if (typing) { e.target.blur(); return; }

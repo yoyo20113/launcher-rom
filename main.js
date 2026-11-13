@@ -10,6 +10,7 @@ const installer = require('./lib/installer');
 const decrypt3ds = require('./lib/decrypt3ds');
 const extras = require('./lib/extras');
 const userdata = require('./lib/userdata');
+const { createGameMeta } = require('./lib/gamemeta');
 
 const CONFIG_PATH = path.join(app.getPath('userData'), 'config.json');
 const DEFAULT_CONFIG = {
@@ -24,6 +25,7 @@ const DEFAULT_CONFIG = {
 const store = createStore(fileAdapter(CONFIG_PATH), DEFAULT_CONFIG);
 const config = store.data; // objet vivant, partagé avec le registre
 const registry = createRegistry(store);
+const gameMeta = createGameMeta(store, path.join(app.getPath('userData'), 'covers'));
 const saveConfig = () => store.update({});
 
 let win;
@@ -170,17 +172,49 @@ ipcMain.handle('catalog:install', async (e, id) => {
   }
 });
 
-ipcMain.handle('emulators:open', (_e, id) => {
-  const emu = config.emulators.find((x) => x.id === id);
+/** Ouvre l'émulateur seul (sans ROM), pour ses propres réglages. */
+function openEmulator(emu) {
   if (!emu || !emu.exe || !fs.existsSync(emu.exe)) return { ok: false, error: 'Exécutable introuvable.' };
   try {
     const child = require('child_process').spawn(emu.exe, [], { cwd: path.dirname(emu.exe), detached: true, stdio: 'ignore' });
     child.once('error', () => {});
     child.unref();
-    return { ok: true };
+    return { ok: true, emulator: emu.name };
   } catch (err) {
     return { ok: false, error: err.message };
   }
+}
+ipcMain.handle('emulators:open', (_e, id) => openEmulator(config.emulators.find((x) => x.id === id)));
+
+// ---------- Menu clic droit d'un jeu ----------
+ipcMain.handle('game:setName', (_e, { gamePath, name }) => {
+  gameMeta.setName(gamePath, name);
+  return config;
+});
+ipcMain.handle('game:pickCover', async (_e, gamePath) => {
+  const r = await dialog.showOpenDialog(win, {
+    title: 'Choisir une image pour ce jeu',
+    properties: ['openFile'],
+    filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
+  });
+  if (r.canceled) return { ok: false, canceled: true, config };
+  try {
+    gameMeta.setCover(gamePath, r.filePaths[0]);
+    return { ok: true, config };
+  } catch (err) {
+    return { ok: false, error: err.message, config };
+  }
+});
+ipcMain.handle('game:clearCover', (_e, gamePath) => {
+  gameMeta.clearCover(gamePath);
+  return config;
+});
+// Réglages dans l'émulateur : ouvre l'émulateur qui lancerait ce jeu (le jeu s'y retrouve dans sa propre liste)
+ipcMain.handle('game:openEmulator', (_e, { game, emulatorId }) => {
+  const r = registry.resolveForLaunch(game.system, emulatorId, false);
+  if (r.error) return { ok: false, error: r.error };
+  if (r.choose) return { ok: false, choose: r.choose, systemName: r.systemName };
+  return openEmulator(r.emulator);
 });
 
 // ---------- Fichiers complémentaires (BIOS, clés) ----------
