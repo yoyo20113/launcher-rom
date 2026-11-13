@@ -8,6 +8,7 @@ const { createStore, fileAdapter } = require('./lib/store');
 const { createRegistry } = require('./lib/registry');
 const installer = require('./lib/installer');
 const decrypt3ds = require('./lib/decrypt3ds');
+const extras = require('./lib/extras');
 
 const CONFIG_PATH = path.join(app.getPath('userData'), 'config.json');
 const DEFAULT_CONFIG = {
@@ -70,6 +71,29 @@ ipcMain.handle('registry:remove', (_e, id) => {
   registry.remove(id);
   return config;
 });
+/**
+ * Retire un émulateur (toutes ses entrées) du launcher. S'il vient du catalogue, l'enregistrement
+ * d'installation est oublié ; les fichiers ne sont effacés que si deleteFiles (et uniquement
+ * dans le dossier d'installation du launcher).
+ */
+ipcMain.handle('emulators:removeAll', (_e, { ids, installedId, deleteFiles }) => {
+  for (const id of ids) registry.remove(id);
+  let filesError = null;
+  const inst = installedId && config.installed?.[installedId];
+  if (inst) {
+    if (deleteFiles && inst.dir) {
+      const root = path.resolve(config.installRoot);
+      const dir = path.resolve(inst.dir);
+      if (dir.toLowerCase().startsWith((root + path.sep).toLowerCase())) {
+        try { fs.rmSync(dir, { recursive: true, force: true }); } catch (err) { filesError = err.message; }
+      } else filesError = "Dossier hors du dossier d'installation : non supprimé.";
+    }
+    const { [installedId]: _gone, ...rest } = config.installed;
+    store.update({ installed: rest });
+  }
+  return { config, filesError };
+});
+
 ipcMain.handle('registry:setDefault', (_e, system, id) => {
   registry.setDefault(system, id);
   return config;
@@ -155,6 +179,19 @@ ipcMain.handle('emulators:open', (_e, id) => {
   } catch (err) {
     return { ok: false, error: err.message };
   }
+});
+
+// ---------- Fichiers complémentaires (BIOS, clés) ----------
+// L'interface ne fournit jamais de destination : on ré-analyse le dossier au moment de copier.
+// Fichiers requis manquants, par id d'émulateur (pour les onglets de réglages)
+ipcMain.handle('extras:missing', (_e, ids) => Object.fromEntries(ids.map((id) => [id, extras.missingDependencies(config.emulators.find((e) => e.id === id))])));
+ipcMain.handle('extras:scan', (_e, folder) => {
+  if (!folder || !fs.existsSync(folder)) return { ok: false, error: 'Dossier introuvable.' };
+  return { ok: true, items: extras.planExtras(folder, config.emulators) };
+});
+ipcMain.handle('extras:apply', (_e, folder) => {
+  if (!folder || !fs.existsSync(folder)) return { ok: false, error: 'Dossier introuvable.' };
+  return { ok: true, ...extras.applyExtras(extras.planExtras(folder, config.emulators)) };
 });
 
 // ---------- Déchiffreur Azahar (ROMs 3DS) ----------

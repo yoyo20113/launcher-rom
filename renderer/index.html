@@ -10,6 +10,7 @@
   <aside class="sidebar">
     <div class="brand"><span class="brand-dot"></span>Launcher ROM</div>
     <nav id="nav"></nav>
+    <button class="nav-item tool-btn" id="btn-extras">📦 BIOS &amp; clés</button>
     <button class="nav-item tool-btn" id="btn-decrypt">🔓 Déchiffreur Azahar</button>
     <button class="nav-item settings-btn" id="btn-settings">⚙ Réglages</button>
   </aside>
@@ -33,6 +34,28 @@
         <h2>Aucun jeu trouvé</h2>
         <p>Ajoute tes dossiers de ROMs et tes émulateurs dans les réglages, puis lance un scan.</p>
         <button class="btn primary" id="btn-empty-settings">Ouvrir les réglages</button>
+      </div>
+    </section>
+
+    <!-- BIOS & clés -->
+    <section id="view-extras" class="view hidden">
+      <header class="toolbar"><h1>BIOS &amp; clés</h1></header>
+      <div class="panel">
+        <div class="panel-head"><h2>Ajouter les fichiers complémentaires</h2></div>
+        <p class="hint">
+          Choisis un dossier qui contient tes BIOS, clés et fichiers système (BIOS PS1 / PS2 / Dreamcast, <code>keys.txt</code> Wii U,
+          <code>aes_keys.txt</code> 3DS, <code>prod.keys</code> Switch…). Chaque fichier reconnu est copié dans le bon émulateur.
+          Tu vois la liste avant la copie ; un fichier déjà présent n'est jamais écrasé.<br />
+          Ces fichiers doivent venir de tes propres consoles : ils ne sont pas fournis.
+        </p>
+        <div class="emu-actions">
+          <button class="btn primary" id="ex-pick">📁 Choisir un dossier…</button>
+          <span id="ex-folder" class="status"></span>
+        </div>
+        <div id="ex-list"></div>
+        <div class="emu-actions">
+          <button class="btn primary hidden" id="ex-apply">Ajouter</button>
+        </div>
       </div>
     </section>
 

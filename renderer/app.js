@@ -225,6 +225,7 @@ async function renderEmulators() {
   const groups = emuGroups();
   if (state.tab !== 'general' && !groups.some((g) => g.some((e) => e.id === state.tab))) state.tab = 'general';
   const exists = await api.exists(groups.map((g) => g[0].exe));
+  const deps = await api.missingDeps(groups.map((g) => g[0].id));
 
   $('#tabs').replaceChildren(
     el('button', { class: `tab${state.tab === 'general' ? ' active' : ''}`, role: 'tab', onclick: () => { state.tab = 'general'; renderEmulators(); } }, '⚙ Général'),
@@ -233,16 +234,16 @@ async function renderEmulators() {
       role: 'tab',
       'data-emu': g[0].id,
       onclick: () => { state.tab = g[0].id; renderEmulators(); },
-    }, el('span', { class: `dot${exists[i] ? '' : ' ko'}` }), el('span', { class: 'lbl' }, groupLabel(g)))));
+    }, el('span', { class: `dot${!exists[i] ? ' ko' : deps[g[0].id]?.length ? ' warn' : ''}`, title: deps[g[0].id]?.length ? 'Fichiers requis manquants' : '' }), el('span', { class: 'lbl' }, groupLabel(g)))));
 
   $('#pane-general').classList.toggle('hidden', state.tab !== 'general');
   $('#pane-emu').classList.toggle('hidden', state.tab === 'general');
   if (state.tab === 'general') return;
   const gi = groups.findIndex((g) => g.some((e) => e.id === state.tab));
-  renderEmuPane(groups[gi], exists[gi]);
+  renderEmuPane(groups[gi], exists[gi], deps[groups[gi][0].id] || []);
 }
 
-function renderEmuPane(group, found) {
+function renderEmuPane(group, found, missing = []) {
   const pane = $('#pane-emu');
   const emus = state.config.emulators;
   const edit = async (id, patch) => { state.config = await api.updateEmulator(id, patch); };
@@ -308,10 +309,15 @@ function renderEmuPane(group, found) {
   pane.replaceChildren(el('div', { class: 'panel' },
     el('div', { class: 'panel-head' },
       el('h2', {}, groupLabel(group)),
-      el('span', { class: `status ${found ? 'ok' : 'ko'}` }, found ? '✓ trouvé' : '✗ exécutable introuvable')),
+      el('span', { class: `status ${found ? 'ok' : 'ko'}` }, found ? '✓ trouvé' : '✗ exécutable introuvable'),
+      el('button', { class: 'btn small danger', style: 'margin-left:auto', onclick: () => removeEmulatorGroup(group) }, "🗑 Supprimer l'émulateur")),
     cat ? el('div', { class: 'emu-install' },
       el('span', { title: cat.inst.dir }, `Installé par le launcher — version ${cat.inst.version}`),
       catEntry ? el('button', { class: 'btn small', disabled: installs.busy.has(cat.id), onclick: () => installOne(cat.id) }, installs.busy.has(cat.id) ? 'En cours…' : 'Mettre à jour') : null) : null,
+    ...missing.map((m) => el('div', { class: 'dep-warn' },
+      el('strong', {}, `⚠ ${m.label} manquant`), ` — ${m.why}.`,
+      el('div', { class: 'dep-path' }, `À placer dans : ${m.dest}`),
+      el('button', { class: 'btn small', onclick: () => showView('extras') }, '📦 Ajouter depuis un dossier…'))),
     el('div', { class: 'emu-actions' },
       el('button', { class: 'btn primary', disabled: !found, onclick: async () => {
         const r = await api.openEmulator(first.id);
@@ -322,6 +328,25 @@ function renderEmuPane(group, found) {
     ...cards,
     defaultRows.length ? el('h3', { class: 'emu-sub' }, 'Émulateur par défaut') : null,
     ...defaultRows));
+}
+
+async function removeEmulatorGroup(group) {
+  const label = groupLabel(group);
+  const cat = installedEntryFor(group[0]);
+  if (!confirm(`Retirer « ${label} » du launcher ?
+Ses réglages dans le launcher (arguments, consoles) seront perdus.`)) return;
+  const deleteFiles = !!cat && confirm(`« ${label} » a été installé par le launcher dans :
+${cat.inst.dir}
+
+Supprimer aussi ses fichiers (programme, réglages et sauvegardes de l'émulateur) ?
+
+OK = tout supprimer · Annuler = garder les fichiers sur le disque`);
+  const res = await api.removeEmulatorAll(group.map((e) => e.id), cat?.id, deleteFiles);
+  state.config = res.config;
+  state.tab = 'general';
+  toast(res.filesError ? `${label} retiré, mais fichiers non supprimés : ${res.filesError}` : `${label} supprimé`, res.filesError ? 'error' : 'ok');
+  renderEmulators();
+  renderCatalog();
 }
 
 // ---------- Émulateurs fournis ----------
@@ -456,6 +481,50 @@ function renderSettings() {
   renderEmulators();
 }
 
+// ---------- BIOS & clés ----------
+const ex = { folder: null, items: [] };
+const EX_STATUS = {
+  new: ['ok', '✓ sera ajouté'],
+  same: ['', 'déjà présent'],
+  exists: ['warn', '⚠ existe déjà (différent, non écrasé)'],
+  'no-emulator': ['ko', '✗ émulateur absent'],
+};
+
+function renderExtras() {
+  $('#ex-folder').textContent = ex.folder || '';
+  const box = $('#ex-list');
+  if (!ex.folder) return box.replaceChildren();
+  if (!ex.items.length) {
+    box.replaceChildren(el('div', { class: 'none' }, 'Aucun BIOS ni clé reconnu dans ce dossier.'));
+  } else {
+    box.replaceChildren(...ex.items.map((it) => el('div', { class: 'ex-row' },
+      el('span', { title: it.src }, `${it.name} · ${it.label}`),
+      el('span', { class: 'dest', title: it.dest || '' }, it.emulator ? `→ ${it.emulator} : ${it.dest}` : `→ ajoute d'abord ${it.wanted} dans les réglages`),
+      el('span', { class: `status ${EX_STATUS[it.status][0]}` }, EX_STATUS[it.status][1]))));
+  }
+  $('#ex-apply').classList.toggle('hidden', !ex.items.some((i) => i.status === 'new'));
+}
+
+async function scanExtras(folder) {
+  const r = await api.scanExtras(folder);
+  if (!r.ok) return toast(r.error, 'error');
+  ex.folder = folder;
+  ex.items = r.items;
+  renderExtras();
+}
+
+$('#ex-pick').onclick = async () => {
+  const p = await api.pickFolder('Dossier contenant tes BIOS et clés');
+  if (p) scanExtras(p);
+};
+$('#ex-apply').onclick = async () => {
+  const r = await api.applyExtras(ex.folder);
+  if (!r.ok) return toast(r.error, 'error');
+  if (r.copied.length) toast(`${r.copied.length} fichier(s) ajouté(s)`, 'ok', 6000);
+  if (r.failed.length) toast(`Échec : ${r.failed.map((f) => `${f.name} (${f.error})`).join(', ')}`, 'error');
+  scanExtras(ex.folder);
+};
+
 // ---------- Déchiffreur Azahar ----------
 const dec = { input: null, busy: false, keys: null };
 
@@ -537,11 +606,14 @@ function showView(name) {
   if (name !== 'settings') state.view = name;
   $('#view-library').classList.toggle('hidden', state.view !== 'library');
   $('#view-decrypt').classList.toggle('hidden', state.view !== 'decrypt');
+  $('#view-extras').classList.toggle('hidden', state.view !== 'extras');
   $('#view-settings').classList.toggle('hidden', name !== 'settings');
   $('#btn-settings').classList.toggle('active', name === 'settings');
   $('#btn-decrypt').classList.toggle('active', state.view === 'decrypt' && name !== 'settings');
+  $('#btn-extras').classList.toggle('active', state.view === 'extras' && name !== 'settings');
   if (name === 'settings') renderSettings();
   if (name === 'decrypt') renderDecrypt();
+  if (name === 'extras') { if (ex.folder) scanExtras(ex.folder); else renderExtras(); }
   renderNav();
 }
 const inSettings = () => !$('#view-settings').classList.contains('hidden');
@@ -616,6 +688,7 @@ function endSettings() {
 }
 
 $('#btn-decrypt').onclick = () => showView('decrypt');
+$('#btn-extras').onclick = () => showView('extras');
 $('#btn-settings').onclick = () => showView('settings');
 $('#btn-empty-settings').onclick = () => showView('settings');
 $('#btn-back').onclick = endSettings;

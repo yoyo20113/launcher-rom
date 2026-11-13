@@ -168,6 +168,8 @@ input:focus, select:focus { border-color: var(--accent); }
 .cat .tags { display: flex; flex-wrap: wrap; gap: 4px; }
 .cat .tag { font-size: 11px; padding: 1px 7px; border-radius: 10px; color: #fff; }
 .cat .note { color: var(--muted); font-size: 12px; }
+.dep-warn { border: 1px solid #f0b45b; background: rgba(240, 180, 91, .08); color: #f0b45b; border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; font-size: 13px; display: grid; gap: 6px; justify-items: start; }
+.dep-path { color: var(--muted); font-size: 12px; word-break: break-all; }
 .cat .bios { color: #f0b45b; font-size: 12px; }
 .cat-foot { display: flex; align-items: center; gap: 10px; margin-top: auto; }
 .cat-foot .btn { margin-left: auto; }
@@ -216,6 +218,7 @@ input:focus, select:focus { border-color: var(--accent); }
 .tab.active { background: var(--bg); color: var(--text); font-weight: 600; border-color: var(--line); margin-bottom: -1px; padding-bottom: 9px; }
 .tab .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 7px; background: var(--ok); }
 .tab .dot.ko { background: var(--danger); }
+.tab .dot.warn { background: #f0b45b; }
 .win-body { flex: 1; overflow-y: auto; padding-bottom: 20px; }
 .emu-actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
 .emu-install { color: var(--muted); font-size: 13px; margin-top: 8px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
@@ -233,6 +236,9 @@ input:focus, select:focus { border-color: var(--accent); }
 }
 .dropzone:hover, .dropzone:focus, .dropzone.over { border-color: var(--accent); color: var(--text); }
 .dropzone.filled { border-style: solid; color: var(--text); }
+#ex-folder { max-width: 520px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ex-row { display: grid; grid-template-columns: 1.2fr 1.6fr auto; gap: 10px; padding: 8px 0; border-bottom: 1px solid #2a2e3a; align-items: center; font-size: 13px; }
+.ex-row .dest { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #dec-keys { max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #dec-progress { margin-bottom: 14px; }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
