@@ -68,7 +68,10 @@ npm run covers -- --only snes,switch
 La jaquette est retrouvée d'après le nom de la ROM, même s'il n'est pas exactement celui de la base :
 - tags ignorés (`(USA)`, `(Rev 1)`, `[!]`, `(Disc 1)`…) : la jaquette d'une autre région du même jeu convient ;
 - `Legend of Zelda, The` = `The Legend of Zelda`, `Final Fantasy VII` = `Final Fantasy 7`, `super_mario_world`, `&` / `and`, accents ;
-- petites fautes (`Super Mario Wrld`) et noms abrégés (`Pokemon Red` → *Pokemon - Red Version*) ;
+- petites fautes (`Super Mario Wrld`) et noms abrégés (`Pokemon Red` → *Pokemon - Red Version*, `Cadence of Hyrule` → *Cadence of Hyrule: Crypt of the NecroDancer…*) ;
+- noms de ROMs téléchargées : signature finale (`- ROM Hélio`, `- Nufan`), version (`v13.0.2`), `Incl. 4 Dlcs`, `Eur`, `SuperXCi` ;
+- sigles : `SSBU`, `BOTW`, `MK8D`, `ACNH`… (le jeu le plus diffusé l'emporte) ;
+- **Wii U décompressé** (`code\U-King.rpx`) : titre lu dans `meta\meta.xml` ;
 - **Switch** : l'id de titre dans le nom (`Jeu [0100…000][v0].nsp`, mises à jour comprises) ;
 - **Arcade** : le nom court du zip (`sf2ce.zip` → *Street Fighter II' Champion Edition*).
 

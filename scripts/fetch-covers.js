@@ -208,7 +208,7 @@ async function buildLibretro(system) {
       if (file) ids[m[2].toLowerCase()] = file;
     }
   }
-  writeIndex(system, keys, ids, source);
+  writeIndex(system, ranked(top.map((g) => g.key), keys), ids, source);
   if (missed.length) log(system, `sans image : ${missed.slice(0, 5).join(' | ')}${missed.length > 5 ? '…' : ''}`);
   log(system, `${Object.keys(keys).length} jaquettes${failed ? `, ${failed} échecs` : ''}${system === 'arcade' ? `, ${Object.keys(ids).length} zips reconnus` : ''}`);
 }
@@ -222,8 +222,10 @@ async function buildSwitch() {
       if (!t?.id || !/^0100[0-9A-F]{9}000$/i.test(t.id) || !t.name || t.isDemo || !(t.iconUrl || t.bannerUrl)) continue;
       if (SWITCH_SKIP.test(t.name)) continue;
       const id = t.id.toUpperCase();
+      const name = t.name.replace(/^retail only\s*[:_-]?\s*/i, '').trim();
       const prev = titles.get(id);
-      titles.set(id, { ...t, id, regions: (prev?.regions || 0) + 1 });
+      // Premier nom gardé pour l'image (base US d'abord), tous les noms servent à la recherche
+      titles.set(id, { ...t, ...prev, id, name: prev?.name || name, names: [...new Set([...(prev?.names || []), name])], regions: (prev?.regions || 0) + 1 });
     }
   }
   // Diffusion : sorti dans plusieurs régions, nombre de langues, taille (les gros jeux sont les jeux en boîte)
@@ -240,16 +242,22 @@ async function buildSwitch() {
   await pool(top, async (t) => {
     const file = `${safeFile(t.name)} [${t.id}].jpg`;
     const ok = await saveImage([t.iconUrl, t.bannerUrl].filter(Boolean), path.join(dir, file));
-    if (ok) {
-      ids[t.id] = file;
-      const k = titleKey(t.name);
-      if (k && !keys[k]) keys[k] = file;
-    } else failed++;
+    if (ok) ids[t.id] = file; else failed++;
     if (++done % 250 === 0) log('switch', `${done}/${top.length}`);
   });
+  // Titre -> jaquette, du plus diffusé au moins diffusé (à titre égal, le plus diffusé garde la clé)
+  for (const t of top) {
+    for (const name of t.names) {
+      const k = titleKey(name);
+      if (k && ids[t.id] && !keys[k]) keys[k] = ids[t.id];
+    }
+  }
   writeIndex('switch', keys, ids, 'titledb (icônes eShop)');
   log('switch', `${Object.keys(ids).length} jaquettes${failed ? `, ${failed} échecs` : ''}`);
 }
+
+/** Clés rangées dans l'ordre du classement (la recherche approchée départage par cet ordre). */
+const ranked = (order, keys) => Object.fromEntries(order.filter((k) => keys[k]).map((k) => [k, keys[k]]));
 
 function writeIndex(system, keys, ids, source) {
   const idx = { system, source, built: new Date().toISOString(), keys, ids };
