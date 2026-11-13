@@ -159,6 +159,16 @@ assert.deepEqual(installer.byId.retroarch.systems, ['nes', 'snes', 'n64', 'gb', 
   assert.ok(again.filter((i) => i.status !== 'no-emulator').every((i) => i.status === 'same'), 'rien à refaire');
   fs.writeFileSync(by['keys.txt'].dest, 'autre contenu');
   assert.equal(extras.planExtras(x, emus2).find((i) => i.name === 'keys.txt').status, 'exists', 'jamais écrasé');
+
+  // Dépendances manquantes (après la copie : PS1, PS2, Cemu, Azahar sont complets)
+  assert.deepEqual(emus2.flatMap((e) => extras.missingDependencies(e)), []);
+  const flycast = { name: 'Flycast', exe: exe('flycast/flycast.exe') };
+  const miss = extras.missingDependencies(flycast);
+  assert.equal(miss.length, 1);
+  assert.equal(miss[0].label, 'BIOS Dreamcast');
+  assert.deepEqual(extras.missingDependencies({ name: 'Flycast', exe: path.join(ex2, 'absent', 'flycast.exe') }), [], 'exécutable introuvable : déjà signalé ailleurs');
+  fs.rmSync(path.join(ex2, 'azahar', 'user'), { recursive: true });
+  assert.equal(extras.missingDependencies(emus2[3])[0].label, 'Clés / fichiers système 3DS');
 }
 
 // --- Vrai lancement avec cmd.exe comme "émulateur" ---

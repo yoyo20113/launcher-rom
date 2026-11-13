@@ -225,6 +225,7 @@ async function renderEmulators() {
   const groups = emuGroups();
   if (state.tab !== 'general' && !groups.some((g) => g.some((e) => e.id === state.tab))) state.tab = 'general';
   const exists = await api.exists(groups.map((g) => g[0].exe));
+  const deps = await api.missingDeps(groups.map((g) => g[0].id));
 
   $('#tabs').replaceChildren(
     el('button', { class: `tab${state.tab === 'general' ? ' active' : ''}`, role: 'tab', onclick: () => { state.tab = 'general'; renderEmulators(); } }, '⚙ Général'),
@@ -233,16 +234,16 @@ async function renderEmulators() {
       role: 'tab',
       'data-emu': g[0].id,
       onclick: () => { state.tab = g[0].id; renderEmulators(); },
-    }, el('span', { class: `dot${exists[i] ? '' : ' ko'}` }), el('span', { class: 'lbl' }, groupLabel(g)))));
+    }, el('span', { class: `dot${!exists[i] ? ' ko' : deps[g[0].id]?.length ? ' warn' : ''}`, title: deps[g[0].id]?.length ? 'Fichiers requis manquants' : '' }), el('span', { class: 'lbl' }, groupLabel(g)))));
 
   $('#pane-general').classList.toggle('hidden', state.tab !== 'general');
   $('#pane-emu').classList.toggle('hidden', state.tab === 'general');
   if (state.tab === 'general') return;
   const gi = groups.findIndex((g) => g.some((e) => e.id === state.tab));
-  renderEmuPane(groups[gi], exists[gi]);
+  renderEmuPane(groups[gi], exists[gi], deps[groups[gi][0].id] || []);
 }
 
-function renderEmuPane(group, found) {
+function renderEmuPane(group, found, missing = []) {
   const pane = $('#pane-emu');
   const emus = state.config.emulators;
   const edit = async (id, patch) => { state.config = await api.updateEmulator(id, patch); };
@@ -313,6 +314,10 @@ function renderEmuPane(group, found) {
     cat ? el('div', { class: 'emu-install' },
       el('span', { title: cat.inst.dir }, `Installé par le launcher — version ${cat.inst.version}`),
       catEntry ? el('button', { class: 'btn small', disabled: installs.busy.has(cat.id), onclick: () => installOne(cat.id) }, installs.busy.has(cat.id) ? 'En cours…' : 'Mettre à jour') : null) : null,
+    ...missing.map((m) => el('div', { class: 'dep-warn' },
+      el('strong', {}, `⚠ ${m.label} manquant`), ` — ${m.why}.`,
+      el('div', { class: 'dep-path' }, `À placer dans : ${m.dest}`),
+      el('button', { class: 'btn small', onclick: () => showView('extras') }, '📦 Ajouter depuis un dossier…'))),
     el('div', { class: 'emu-actions' },
       el('button', { class: 'btn primary', disabled: !found, onclick: async () => {
         const r = await api.openEmulator(first.id);

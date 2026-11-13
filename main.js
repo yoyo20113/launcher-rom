@@ -183,6 +183,8 @@ ipcMain.handle('emulators:open', (_e, id) => {
 
 // ---------- Fichiers complémentaires (BIOS, clés) ----------
 // L'interface ne fournit jamais de destination : on ré-analyse le dossier au moment de copier.
+// Fichiers requis manquants, par id d'émulateur (pour les onglets de réglages)
+ipcMain.handle('extras:missing', (_e, ids) => Object.fromEntries(ids.map((id) => [id, extras.missingDependencies(config.emulators.find((e) => e.id === id))])));
 ipcMain.handle('extras:scan', (_e, folder) => {
   if (!folder || !fs.existsSync(folder)) return { ok: false, error: 'Dossier introuvable.' };
   return { ok: true, items: extras.planExtras(folder, config.emulators) };
