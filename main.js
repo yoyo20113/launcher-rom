@@ -7,6 +7,7 @@ const { detectEmulators, launch, PRESETS } = require('./lib/emulators');
 const { createStore, fileAdapter } = require('./lib/store');
 const { createRegistry } = require('./lib/registry');
 const installer = require('./lib/installer');
+const romshop = require('./lib/romshop');
 const decrypt3ds = require('./lib/decrypt3ds');
 const extras = require('./lib/extras');
 const userdata = require('./lib/userdata');
@@ -245,6 +246,42 @@ ipcMain.handle('catalog:install', async (e, id) => {
   } finally {
     installing.delete(id);
   }
+});
+
+// ---------- Shop : ROMs d'un serveur (voir lib/romshop.js) ----------
+ipcMain.handle('shop:list', async (_e, url) => {
+  try {
+    const { roms, pages, truncated } = await romshop.listServer(url);
+    store.update({ shopUrl: String(url).trim() });
+    return { ok: true, roms, pages, truncated };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});
+
+// Une ROM à la fois : les suivantes attendent leur tour
+let shopQueue = Promise.resolve();
+ipcMain.handle('shop:install', (e, { rom, system }) => {
+  const send = (p) => !e.sender.isDestroyed() && e.sender.send('shop:progress', { id: rom.id, ...p });
+  send({ phase: 'queued' });
+  const job = shopQueue.then(async () => {
+    try {
+      let dest = romshop.destinationFor(config.romFolders, system);
+      if (!dest) {
+        const r = await dialog.showOpenDialog(win, { title: 'Où ranger les jeux téléchargés ?', properties: ['openDirectory', 'createDirectory'] });
+        if (r.canceled) return { ok: false, error: 'Aucun dossier de ROMs choisi.' };
+        store.update({ romFolders: [...config.romFolders, { path: r.filePaths[0], system: 'auto' }] });
+        dest = romshop.destinationFor(config.romFolders, system);
+      }
+      send({ phase: 'download', pct: 0 });
+      const res = await romshop.downloadRom(rom, dest, { serverUrl: config.shopUrl, onProgress: (p) => send({ phase: 'download', ...p }) });
+      return { ok: true, ...res, config };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  });
+  shopQueue = job;
+  return job;
 });
 
 /** Ouvre l'émulateur seul (sans ROM), pour ses propres réglages. */
