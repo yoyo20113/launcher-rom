@@ -348,6 +348,12 @@ test(async () => {
   touch(path.join(dup, 'Sonic (USA).md')); touch(path.join(dup, 'Sonic (Europe).md')); touch(path.join(dup, 'Alex Kidd (USA).sms'));
   const names = scanLibrary([{ path: dup, system: 'auto' }]).games.map((g) => g.name).sort();
   assert.deepEqual(names, ['Alex Kidd', 'Sonic (Europe)', 'Sonic (USA)'], 'doublons distingués, les autres inchangés');
+  const dupGames = scanLibrary([{ path: dup, system: 'auto' }]).games;
+  const sonics = dupGames.filter((g) => g.groupTitle === 'Sonic');
+  assert.equal(sonics.length, 2, 'les deux versions partagent un groupe');
+  assert.equal(sonics[0].group, sonics[1].group);
+  assert.deepEqual(sonics.map((g) => g.versionLabel).sort(), ['Europe', 'USA']);
+  assert.ok(!dupGames.find((g) => g.name === 'Alex Kidd').group, 'jeu seul : pas de groupe');
 }
 
 // --- Favoris ---

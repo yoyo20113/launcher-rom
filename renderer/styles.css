@@ -376,6 +376,25 @@ input:focus, select:focus { border-color: var(--accent); }
 .stars button:hover { transform: scale(1.15); }
 .stars .clear { font-size: 12px; color: var(--muted); margin-left: 6px; }
 
+/* Versions d'un jeu (choix au lancement, façon Steam) et notes */
+.version-box { width: min(460px, 92vw); }
+.version-sub { color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; margin: 2px 0 10px; }
+.version-list { background: #0c0e14; border: 1px solid var(--line); border-radius: 6px; padding: 8px; max-height: 280px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+.vopt { display: flex; gap: 12px; align-items: center; background: var(--bg-3); border: 0; border-radius: 4px; padding: 12px 14px; color: var(--text); font: inherit; text-align: left; cursor: pointer; width: 100%; }
+.vopt:hover { background: #262b3d; }
+.vopt .radio { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #8b91a5; flex-shrink: 0; box-sizing: border-box; }
+.vopt.on .radio { border: 4px solid var(--accent); background: #fff; }
+.vopt .txt { min-width: 0; flex: 1; }
+.vopt .txt strong { display: block; font-weight: 500; }
+.vopt .txt small { display: block; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.version-hint { color: var(--muted); font-size: 13px; margin: 10px 0 16px; }
+.gp-notes { display: block; width: 100%; min-height: 110px; resize: vertical; box-sizing: border-box; user-select: text; line-height: 1.5;
+  background: var(--bg-3); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font: inherit; outline: none; }
+.gp-notes::placeholder { color: var(--muted); }
+.gp-notes:focus { border-color: var(--accent); }
+.gp-notes::-webkit-scrollbar { width: 8px; }
+.gp-notes::-webkit-scrollbar-thumb { background: var(--line); border-radius: 4px; }
+
 /* Favoris */
 .card .fav-star { position: absolute; top: 6px; right: 6px; font-size: 16px; line-height: 1; filter: drop-shadow(0 1px 3px rgba(0,0,0,.8)); pointer-events: none; }
 

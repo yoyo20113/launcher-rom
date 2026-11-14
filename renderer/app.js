@@ -39,7 +39,7 @@ function toast(msg, type = 'info', ms = 4000) {
 // ---------- Bibliothèque ----------
 async function rescan(silent = false) {
   const { games, unknown, missingFolders } = await api.scan();
-  state.games = games.map((g) => ({ ...g, origName: g.name, origCover: g.cover }));
+  state.rawGames = games.map((g) => ({ ...g, origName: g.name, origCover: g.cover }));
   decorateGames();
   const parts = [`${games.length} jeu${games.length > 1 ? 'x' : ''}`];
   if (missingFolders.length) parts.push(`dossier(s) introuvable(s) : ${missingFolders.join(', ')}`);
@@ -137,10 +137,27 @@ function fixIdentity(game) {
 /** Applique les noms et images personnalisés (clic droit) puis retrie par nom. */
 function decorateGames() {
   const ov = state.config.overrides || {};
-  for (const g of state.games) {
+  for (const g of state.rawGames) {
     g.name = ov[g.path]?.name || g.origName;
     g.cover = ov[g.path]?.cover || g.origCover;
   }
+  // Un jeu présent en plusieurs versions (USA / Europe, .iso / .chd…) n'a qu'une carte : la première version,
+  // choisie toujours la même pour que favoris, notes et collections ne bougent pas. Le lancement demande laquelle.
+  const groups = new Map();
+  for (const g of state.rawGames) {
+    g.versions = undefined;
+    if (g.group) groups.set(g.group, [...(groups.get(g.group) || []), g]);
+  }
+  const hidden = new Set();
+  for (const list of groups.values()) {
+    list.sort((a, b) => a.path.localeCompare(b.path));
+    for (const v of list) v.versions = list;
+    const rep = list[0];
+    if (!ov[rep.path]?.name) rep.name = rep.groupTitle || rep.name;
+    rep.cover ||= list.find((v) => v.cover)?.cover;
+    list.slice(1).forEach((v) => hidden.add(v));
+  }
+  state.games = state.rawGames.filter((g) => !hidden.has(g));
   state.games.sort((a, b) => a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' }));
 }
 
@@ -153,18 +170,25 @@ function applyConfig(config) {
   if (state.view === 'game') renderGamePage();
 }
 
-const isFav = (g) => !!state.config.favorites?.[g.path];
+const versionsOf = (g) => g.versions || [g];
+const isFav = (g) => versionsOf(g).some((v) => state.config.favorites?.[v.path]);
 
 // Statut et note d'un jeu (config.gameState), collections (config.collections : nom -> chemins)
 const STATUS = { todo: ['📌', 'À jouer'], playing: ['▶', 'En cours'], done: ['✅', 'Terminé'], dropped: ['🚫', 'Abandonné'] };
-const gameState = (g) => state.config.gameState?.[g.path] || {};
+const gameState = (g) => {
+  for (const v of versionsOf(g)) if (state.config.gameState?.[v.path]) return state.config.gameState[v.path];
+  return {};
+};
 const collections = () => state.config.collections || {};
 const COL = 'col:';
 const collectionOf = (filter) => (filter.startsWith(COL) ? filter.slice(COL.length) : null);
-const inCollection = (g, name) => !!collections()[name]?.includes(g.path);
+const inCollection = (g, name) => versionsOf(g).some((v) => collections()[name]?.includes(v.path));
 
+/** Parties du jeu, toutes versions confondues. */
 function stats(g) {
-  return state.config.stats[g.path] || { plays: 0, last: 0 };
+  const all = versionsOf(g).map((v) => state.config.stats[v.path]).filter(Boolean);
+  if (all.length < 2) return all[0] || { plays: 0, last: 0 };
+  return { plays: all.reduce((t, s) => t + (s.plays || 0), 0), last: Math.max(...all.map((s) => s.last || 0)), time: all.reduce((t, s) => t + (s.time || 0), 0) };
 }
 
 function computeVisible() {
@@ -174,7 +198,8 @@ function computeVisible() {
   else if (state.filter === 'favorites') list = list.filter(isFav);
   else if (collectionOf(state.filter) !== null) list = list.filter((g) => inCollection(g, collectionOf(state.filter)));
   else if (state.filter !== 'all') list = list.filter((g) => g.system === state.filter);
-  if (state.statusFilter) list = list.filter((g) => (state.statusFilter === 'none' ? !gameState(g).status : gameState(g).status === state.statusFilter));
+  if (state.statusFilter === 'unplayed') list = list.filter((g) => !stats(g).plays);
+  else if (state.statusFilter) list = list.filter((g) => (state.statusFilter === 'none' ? !gameState(g).status : gameState(g).status === state.statusFilter));
   if (q) list = list.filter((g) => g.name.toLowerCase().includes(q) || g.file.toLowerCase().includes(q));
   list = [...list];
   const sort = state.filter === 'recent' && state.sort === 'name' ? 'recent' : state.sort;
@@ -293,7 +318,7 @@ function gridColumns() {
 }
 
 // ---------- Page d'un jeu (clic gauche) ----------
-const gameByPath = (p) => state.games.find((g) => g.path === p);
+const gameByPath = (p) => state.games.find((g) => g.path === p) || state.rawGames.find((g) => g.path === p);
 
 function openGame(game) {
   if (state.view === 'library') state.gridScroll = $('#view-library').scrollTop;
@@ -405,6 +430,80 @@ function mineBox(g) {
       el('button', { class: 'chip', onclick: () => newCollection(g) }, '＋ Nouvelle')));
 }
 
+/** Notes libres : enregistrées pendant la frappe, sans rafraîchir la page. */
+function notesBox(g) {
+  const area = el('textarea', { class: 'gp-notes', rows: '5', maxlength: '20000', placeholder: 'Où tu en es, codes, astuces…', 'aria-label': 'Notes sur ce jeu' });
+  area.value = gameState(g).notes || '';
+  let timer = null;
+  const save = async () => {
+    clearTimeout(timer);
+    const r = await api.setGameNotes(g.path, area.value);
+    if (!r.ok) return toast(r.error, 'error');
+    state.config = r.config;
+  };
+  area.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(save, 600); });
+  area.addEventListener('blur', save);
+  return el('div', { class: 'gp-box' }, area);
+}
+
+/** Version lancée sans demander (choix mémorisé), ou null. */
+function chosenVersion(g) {
+  const p = state.config.versionChoice?.[g.group];
+  return versionsOf(g).find((v) => v.path === p) || null;
+}
+
+/** Choix de la version lancée, depuis la page du jeu. */
+function versionsBox(g) {
+  const cur = chosenVersion(g);
+  const opt = (label, sub, on, fn) => el('button', { class: `vopt${on ? ' on' : ''}`, role: 'radio', 'aria-checked': String(on), onclick: fn },
+    el('span', { class: 'radio' }), el('span', { class: 'txt' }, el('strong', {}, label), sub ? el('small', {}, sub) : null));
+  return el('div', { class: 'gp-box version-list', role: 'radiogroup' },
+    opt('Demander à chaque lancement', '', !cur, () => saveMeta(api.setVersionChoice(g.group, ''))),
+    ...g.versions.map((v) => opt(v.versionLabel || v.file, v.file, cur?.path === v.path, () => saveMeta(api.setVersionChoice(g.group, v.path)))));
+}
+
+/** Fenêtre « Sélectionnez une version à lancer » : renvoie { game, remember } ou null. */
+function chooseVersion(g) {
+  return new Promise((resolve) => {
+    const modal = $('#version-modal');
+    const versions = g.versions;
+    const recent = [...versions].sort((a, b) => (state.config.stats[b.path]?.last || 0) - (state.config.stats[a.path]?.last || 0))[0];
+    let sel = versions.indexOf(recent);
+    const list = $('#version-list');
+    const paint = () => list.replaceChildren(...versions.map((v, i) => el('button', {
+      class: `vopt${i === sel ? ' on' : ''}`, role: 'radio', 'aria-checked': String(i === sel), title: v.path,
+      onclick: () => { sel = i; paint(); },
+      ondblclick: () => ok(),
+    }, el('span', { class: 'radio' }), el('span', { class: 'txt' }, el('strong', {}, v.versionLabel || v.file), el('small', {}, v.file)))));
+    const close = (val) => {
+      modal.classList.add('hidden');
+      document.removeEventListener('keydown', onKey, true);
+      state.versionPicker = null;
+      resolve(val);
+    };
+    const ok = () => close({ game: versions[sel], remember: $('#version-remember').checked });
+    const cancel = () => close(null);
+    const move = (d) => { sel = (sel + d + versions.length) % versions.length; paint(); };
+    const onKey = (e) => {
+      if (e.key === 'Tab') return;
+      e.stopImmediatePropagation();
+      if (e.key === 'Escape') { e.preventDefault(); cancel(); }
+      else if (e.key === 'Enter') { e.preventDefault(); ok(); }
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); move(e.key === 'ArrowDown' ? 1 : -1); list.querySelector('.vopt.on')?.focus(); }
+    };
+    $('#version-title').textContent = g.name;
+    $('#version-sub').textContent = `Sélectionnez une version à lancer (${versions.length})`;
+    $('#version-remember').checked = false;
+    $('#version-ok').onclick = ok;
+    $('#version-cancel').onclick = cancel;
+    paint();
+    state.versionPicker = { move, ok, cancel };
+    document.addEventListener('keydown', onKey, true);
+    modal.classList.remove('hidden');
+    list.querySelector('.vopt.on')?.focus();
+  });
+}
+
 /** Applique la réponse d'un appel de statut / note / collection (config à jour, ou message d'erreur). */
 async function saveMeta(promise) {
   const r = await promise;
@@ -509,6 +608,8 @@ function renderGamePage() {
     el('div', { class: 'gp-body' },
       el('div', {},
         el('section', { class: 'gp-section' }, el('h2', { class: 'gp-h' }, 'Ma fiche'), mineBox(g)),
+        g.versions ? el('section', { class: 'gp-section' }, el('h2', { class: 'gp-h' }, `Versions (${g.versions.length})`), versionsBox(g)) : null,
+        el('section', { class: 'gp-section' }, el('h2', { class: 'gp-h' }, 'Notes'), notesBox(g)),
         el('section', { class: 'gp-section' }, el('h2', { class: 'gp-h' }, 'Activité'), el('div', { class: 'gp-box' }, ...activity)),
         el('section', { class: 'gp-section' }, el('h2', { class: 'gp-h' }, '🏆 Succès'), ra),
         el('section', { class: 'gp-section' }, el('h2', { class: 'gp-h' }, 'Informations'),
@@ -794,7 +895,10 @@ function askName(current, title = 'Modifier le nom') {
 }
 
 async function toggleFavorite(game) {
-  applyConfig(await api.setFavorite(game.path, !isFav(game)));
+  const on = !isFav(game);
+  let config;
+  for (const v of on ? [game] : versionsOf(game)) config = await api.setFavorite(v.path, on); // retire aussi ceux d'une autre version
+  applyConfig(config);
 }
 
 async function renameGame(game) {
@@ -865,17 +969,27 @@ async function openSaveFolder(game, emulatorId) {
 }
 
 // ---------- Lancement ----------
-async function launchGame(game, emulatorId, remember) {
-  if (state.launching) return;
+async function launchGame(game, emulatorId, remember, version) {
+  if (state.launching || state.versionPicker) return;
+  // Plusieurs versions du jeu : celle mémorisée, sinon on demande laquelle lancer
+  if (!version && game.versions) {
+    version = chosenVersion(game);
+    if (!version) {
+      const pick = await chooseVersion(game);
+      if (!pick) return;
+      version = pick.game;
+      if (pick.remember) await saveMeta(api.setVersionChoice(game.group, version.path));
+    }
+  }
   state.launching = true;
   const playBtn = $('#view-game .gp-play');
   if (playBtn) playBtn.disabled = true;
   try {
-    const res = await api.launch(game, emulatorId, remember);
+    const res = await api.launch(version || game, emulatorId, remember);
     if (res.choose) {
       const choice = await chooseEmulator(res.systemName, res.choose);
       state.launching = false;
-      if (choice) return launchGame(game, choice.id, choice.remember);
+      if (choice) return launchGame(game, choice.id, choice.remember, version);
       return;
     }
     if (!res.ok) return toast(res.error, 'error');
@@ -1607,6 +1721,14 @@ function pollGamepad(t) {
   if (gp && document.hasFocus()) {
     const b = (i) => !!gp.buttons[i]?.pressed;
     const pressed = (i) => b(i) && !pad.prev[i];
+    if (state.versionPicker) { // fenêtre de choix de la version : haut / bas, A = jouer, B = annuler
+      const vp = state.versionPicker;
+      if (pressed(12)) vp.move(-1);
+      if (pressed(13)) vp.move(1);
+      if (pressed(0)) vp.ok(); else if (pressed(1)) vp.cancel();
+      pad.prev = Object.fromEntries(gp.buttons.map((x, i) => [i, x.pressed]));
+      return requestAnimationFrame(pollGamepad);
+    }
     const dir = [
       (b(15) || gp.axes[0] > 0.6 ? 1 : 0) - (b(14) || gp.axes[0] < -0.6 ? 1 : 0),
       (b(13) || gp.axes[1] > 0.6 ? 1 : 0) - (b(12) || gp.axes[1] < -0.6 ? 1 : 0),
