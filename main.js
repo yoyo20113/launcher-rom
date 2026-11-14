@@ -42,15 +42,33 @@ const content = createGameContent({ store, cacheDir: path.join(app.getPath('user
 const coverDb = createCoverDb();
 const gamedb = createGameDb({ cacheDir: path.join(app.getPath('userData'), 'cache'), coverDb });
 const identifier = createIdentifier({ store, cacheDir: path.join(app.getPath('userData'), 'cache'), gamedb });
-// Compte RetroAchievements des émulateurs : jeton chiffré par Windows (le mot de passe n'est jamais gardé)
+// Compte RetroAchievements des émulateurs : jeton chiffré par Windows (le mot de passe n'est jamais gardé).
+// Le chiffrement d'Electron est asynchrone (encryptString / decryptString sont dépréciés) : le jeton est déchiffré
+// une fois au démarrage (primeToken) et gardé en mémoire, le reste du code le lit de façon synchrone.
+const tokens = new Map(); // jeton chiffré (base64) -> jeton en clair
+async function encryptToken(plain) {
+  if (!(await safeStorage.isAsyncEncryptionAvailable())) throw new Error('Chiffrement Windows indisponible.');
+  const enc = (await safeStorage.encryptStringAsync(plain)).toString('base64');
+  tokens.set(enc, plain);
+  return enc;
+}
+async function primeToken(encrypted) {
+  if (!encrypted || tokens.has(encrypted)) return;
+  try {
+    const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(Buffer.from(encrypted, 'base64'));
+    tokens.set(encrypted, result);
+    // Clé de chiffrement renouvelée : on re-chiffre le jeton avec la nouvelle
+    if (shouldReEncrypt) store.update({ raLogin: { ...config.raLogin, token: await encryptToken(result) } });
+  } catch { /* jeton illisible (autre compte Windows...) : il faudra se reconnecter */ }
+}
 const raConnect = createRaConnect({
   store,
   protect: {
-    encrypt: (s) => {
-      if (!safeStorage.isEncryptionAvailable()) throw new Error('Chiffrement Windows indisponible.');
-      return safeStorage.encryptString(s).toString('base64');
+    encrypt: encryptToken,
+    decrypt: (s) => {
+      if (!tokens.has(s)) throw new Error('Jeton pas encore déchiffré.');
+      return tokens.get(s);
     },
-    decrypt: (s) => safeStorage.decryptString(Buffer.from(s, 'base64')),
   },
 });
 const saveConfig = () => store.update({});
@@ -588,9 +606,10 @@ if (!app.requestSingleInstanceLock()) {
     if (win.isMinimized()) win.restore();
     win.focus();
   });
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     // Nettoie les téléchargements interrompus d'une session précédente
     fs.rmSync(path.join(config.installRoot, '_telechargements'), { recursive: true, force: true });
+    await primeToken(config.raLogin?.token);
     createWindow();
     // Émulateurs ouverts une première fois depuis la dernière fois : on les connecte au compte RetroAchievements
     setTimeout(() => raConnect.syncAll(), 2000);
