@@ -447,3 +447,26 @@ button.gp-doc:hover, button.gp-doc:focus-visible { border-color: var(--accent); 
 .cheat .use.on:hover { background: rgba(255,91,110,.12); border-color: rgba(255,91,110,.5); color: var(--danger); }
 .cheat.on .desc::before { content: '● '; color: var(--ok); }
 .cheat-only { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; white-space: nowrap; cursor: pointer; }
+
+/* ---- Identification du jeu (pastille sous le titre, fenêtre « Ce n'est pas le bon jeu ? ») ---- */
+.gp-heading { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; min-width: 0; }
+.gp-ident {
+  display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 4px; cursor: pointer; font: inherit;
+  font-size: 12px; font-weight: 600; padding: 4px 10px; background: rgba(0,0,0,.5); color: #dfe3ee; backdrop-filter: blur(6px);
+}
+.gp-ident:hover { background: rgba(0,0,0,.75); }
+.gp-ident .ico { font-weight: 800; }
+.gp-ident.sure .ico { color: var(--ok); }
+.gp-ident.guess { color: #ffd479; }
+.gp-ident.none { color: var(--muted); }
+.gp-ident .guess { font-weight: 400; color: #dfe3ee; }
+.ident-box { width: 520px; max-width: calc(100vw - 32px); }
+.ident-current { margin: -6px 0 12px; font-size: 13px; color: var(--muted); word-break: break-word; }
+.ident-results { margin-top: 10px; max-height: 320px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.ident-item {
+  display: flex; flex-direction: column; align-items: flex-start; text-align: left; border: 0; border-radius: 6px;
+  background: none; color: var(--text); font: inherit; padding: 7px 10px; cursor: pointer;
+}
+.ident-item:hover, .ident-item:focus { background: rgba(255,255,255,.08); outline: none; }
+.ident-item small { color: var(--muted); font-size: 11px; }
+.ident-empty { padding: 10px; font-size: 13px; color: var(--muted); }

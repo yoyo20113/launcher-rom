@@ -43,12 +43,95 @@ async function rescan(silent = false) {
   decorateGames();
   const parts = [`${games.length} jeu${games.length > 1 ? 'x' : ''}`];
   if (missingFolders.length) parts.push(`dossier(s) introuvable(s) : ${missingFolders.join(', ')}`);
-  $('#scan-info').textContent = state.config.romFolders.length ? parts.join(' · ') : '';
+  state.scanParts = parts;
+  renderScanInfo();
   if (unknown.length) console.info('Fichiers non reconnus :', unknown);
   if (!silent) toast(`Scan terminé : ${parts.join(' · ')}`, 'ok');
   renderNav();
   renderGrid();
   if (state.view === 'game') renderGamePage();
+}
+
+/** Ligne sous la barre de recherche : nombre de jeux, et identification en cours en tâche de fond. */
+function renderScanInfo() {
+  const parts = [...(state.scanParts || [])];
+  const p = state.identifyProgress;
+  if (p && p.total) parts.push(`identification des jeux… ${Math.min(p.done, p.total)}/${p.total}`);
+  $('#scan-info').textContent = state.config.romFolders.length ? parts.join(' · ') : '';
+}
+api.onIdentifyProgress((p) => { state.identifyProgress = p; renderScanInfo(); });
+// De nouveaux jeux ont été reconnus : on rescanne sans bruit (le cache rend ça instantané)
+api.onIdentified(() => rescan(true));
+
+// ---------- Identification (nom officiel) ----------
+const IDENT = {
+  crc: ['✓', 'Reconnu par son empreinte', 'Le contenu du fichier correspond exactement à ce jeu dans les listes officielles (No-Intro / Redump).'],
+  serial: ['✓', 'Reconnu par son code de jeu', "Le code lu dans l'en-tête de la ROM correspond à ce jeu dans les listes officielles."],
+  id: ['✓', 'Reconnu par son identifiant', "L'identifiant du jeu (id de titre, nom court d'arcade) correspond à ce jeu."],
+  name: ['✓', 'Nom officiel', 'Le nom du fichier correspond exactement à un titre officiel.'],
+  manual: ['✓', 'Choisi par toi', 'Tu as choisi ce jeu à la main.'],
+  guess: ['≈', 'À vérifier', 'Seul le nom du fichier ressemble à un titre officiel : vérifie que c’est le bon jeu.'],
+  none: ['?', 'Non reconnu', 'Ce fichier ne correspond à aucun jeu des listes officielles (hack, traduction, homebrew…).'],
+};
+const identKind = (g) => (!g.ident ? null : g.ident.by || 'none');
+
+/** Pastille sous le titre du jeu : avec quelle certitude il est reconnu. Un clic ouvre la correction. */
+function identBadge(g) {
+  const kind = identKind(g);
+  if (!kind) return null;
+  const [ico, label, help] = kind === 'manual' && !g.ident.title
+    ? ['✎', 'Nom du fichier gardé', 'Tu as indiqué que ce fichier n’est dans aucune liste officielle.']
+    : IDENT[kind];
+  const official = g.ident.title ? `\nTitre officiel : ${g.ident.title}` : '';
+  const sure = !['guess', 'none'].includes(kind);
+  return el('button', {
+    class: `gp-ident ${sure ? 'sure' : kind}`,
+    title: `${help}${official}\nClique pour corriger.`,
+    onclick: () => fixIdentity(g),
+  }, el('span', { class: 'ico' }, ico), label, kind === 'guess' && g.ident.title ? el('span', { class: 'guess' }, ` : ${cleanTitle(g.ident.title)} ?`) : null);
+}
+// Même nettoyage que le scan : sans (USA), [!], article remis devant
+const cleanTitle = (t) => String(t).replace(/\s*[\(\[][^\)\]]*[\)\]]/g, '').replace(/^(.+?),\s*(The|A|An|Le|La|Les)(\s+-\s+.+)?$/i, '$2 $1$3').replace(/\s+/g, ' ').trim();
+
+/** « Ce n'est pas le bon jeu ? » : recherche dans la liste officielle de la console, puis choix. */
+function fixIdentity(game) {
+  const modal = $('#ident-modal');
+  const input = $('#ident-input');
+  const list = $('#ident-results');
+  const kind = identKind(game);
+  $('#ident-current').textContent = game.ident?.title
+    ? `${kind === 'guess' ? 'Proposition actuelle' : 'Reconnu comme'} : ${game.ident.title}`
+    : 'Ce jeu n’est pas reconnu pour l’instant.';
+  const close = () => { modal.classList.add('hidden'); document.removeEventListener('keydown', onKey, true); };
+  const choose = async (title, msg) => {
+    close();
+    applyConfig(await api.chooseTitle(game.path, title));
+    await rescan(true);
+    toast(msg, 'ok');
+  };
+  const show = (titles) => list.replaceChildren(...(titles.length
+    ? titles.map((t) => el('button', { class: 'ident-item', onclick: () => choose(t, `« ${cleanTitle(t)} » retenu pour ce fichier`) },
+      el('span', {}, cleanTitle(t)), cleanTitle(t) !== t ? el('small', {}, t) : null))
+    : [el('div', { class: 'muted ident-empty' }, input.value.trim() ? 'Aucun titre trouvé. Essaie avec moins de mots.' : 'Tape le nom du jeu.')]));
+  let seq = 0;
+  const search = async () => {
+    const q = input.value.trim();
+    const n = ++seq;
+    const titles = q ? await api.searchTitles(game.system, q) : (game.ident?.title ? [game.ident.title] : []);
+    if (n === seq) show(titles);
+  };
+  input.value = '';
+  input.oninput = () => { clearTimeout(input._t); input._t = setTimeout(search, 150); };
+  $('#ident-none').onclick = () => choose('', 'Ce fichier gardera son propre nom');
+  $('#ident-auto').classList.toggle('hidden', kind !== 'manual');
+  $('#ident-auto').onclick = () => choose(null, 'Détection automatique rétablie');
+  $('#ident-cancel').onclick = close;
+  // Échap ferme la fenêtre sans quitter la page du jeu
+  const onKey = (e) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); e.preventDefault(); close(); } };
+  document.addEventListener('keydown', onKey, true);
+  modal.classList.remove('hidden');
+  search();
+  input.focus();
 }
 
 /** Applique les noms et images personnalisés (clic droit) puis retrie par nom. */
@@ -408,7 +491,9 @@ function renderGamePage() {
       el('span', { class: 'gp-tag' }, el('span', { class: 'swatch', style: `background:${sys.color}` }), sys.name),
       el('div', { class: 'gp-hero-inner' },
         el('div', { class: 'gp-poster' }, coverEl(g, sys)),
-        el('h1', { class: 'gp-title' }, g.name))),
+        el('div', { class: 'gp-heading' },
+          el('h1', { class: 'gp-title' }, g.name),
+          identBadge(g)))),
 
     el('div', { class: 'gp-bar' },
       el('button', { class: 'gp-play', onclick: () => launchGame(g) }, el('span', { class: 'tri' }, '▶'), 'JOUER'),
@@ -667,6 +752,7 @@ function showCtx(game, x, y) {
     item(isFav(game) ? '☆ Retirer des favoris' : '⭐ Ajouter aux favoris', () => toggleFavorite(game)),
     item('✏ Modifier le nom', () => renameGame(game)),
     item("🖼 Modifier l'image", () => pickCover(game)),
+    game.ident ? item("🔎 Ce n'est pas le bon jeu ?", () => fixIdentity(game)) : null,
     item("⚙ Modifier les paramètres dans l'émulateur", () => openGameEmulator(game)),
     ...Object.keys(collections()).slice(0, 8).map((n) => inCollection(game, n)
       ? item(`➖ Retirer de « ${n} »`, () => saveMeta(api.toggleInCollection(game.path, n, false)))
@@ -1491,6 +1577,7 @@ document.addEventListener('keydown', (e) => {
     if (state.view === 'game') return closeGame();
   }
   if (cheatsOpen()) return;
+  if (!$('#ident-modal').classList.contains('hidden')) return; // fenêtre « Ce n'est pas le bon jeu ? » ouverte
   if (state.view === 'game' && !inSettings() && !typing && $('#modal').classList.contains('hidden') && $('#rename-modal').classList.contains('hidden')) {
     if (e.key === 'Backspace') { e.preventDefault(); return closeGame(); }
     if (e.key === 'Enter' && !e.target.matches('button')) { e.preventDefault(); return launchGame(gameByPath(state.gamePath)); }

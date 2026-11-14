@@ -48,6 +48,22 @@ L'onglet **🔓 Déchiffreur Azahar** (barre de gauche) déchiffre une ROM 3DS (
 - Par l'extension quand elle est unique : `.sfc` → Super Nintendo, `.gba` → GBA, `.nds`, `.rvz`, `.nsp`…
 - Par le nom du dossier pour les formats partagés (`.iso`, `.chd`, `.zip`…) : `ROMs\PS2\jeu.iso` → PS2.
 - Ou en forçant la console d'un dossier dans les réglages.
+- Sinon, pour un `.iso` / `.bin` / `.cso` / `.rvz`… rangé ailleurs : par son contenu (en-tête GameCube / Wii, `SYSTEM.CNF` PS1 / PS2, `PARAM.SFO` PSP).
+
+## Comment le nom du jeu est reconnu
+
+Le launcher identifie le jeu **d'après le contenu du fichier**, pas d'après son nom, en le comparant aux listes officielles No-Intro (cartouches) et Redump (disques) de [libretro-database](https://github.com/libretro/libretro-database). Ces listes sont téléchargées au premier besoin et gardées 30 jours ; hors ligne, la précédente sert.
+
+Du plus sûr au moins sûr :
+
+1. **Empreinte** (CRC32) : NES, SNES, N64, GB/GBC/GBA, Mega Drive, Master System, Game Gear. Pour un `.zip` / `.7z`, le CRC est lu dans le sommaire de l'archive (rien n'est décompressé). `.chd` de PS2 / PSP : empreinte SHA-1 de son en-tête.
+2. **Code du jeu dans l'en-tête** : GameCube / Wii (`GALE01`, aussi en `.rvz`, `.wbfs`, `.gcz`, `.ciso`), DS, GBA, N64, 3DS (`CTR-P-…`), PS1 / PS2 (`SYSTEM.CNF`, aussi en `.bin` + `.cue` et `.cso`), PSP, Dreamcast (`.gdi`), Wii U (`meta.xml`). Switch : id de titre dans le nom ou dans le ticket du `.nsp`. Arcade : nom court du zip (`sf2ce`).
+3. **Nom de fichier identique** à un titre officiel.
+4. **Nom ressemblant** : le jeu est marqué « À vérifier » ; le nom du fichier reste affiché, la jaquette est celle du titre proposé.
+
+La page du jeu indique comment il a été reconnu. Un clic sur cette pastille (ou clic droit → **Ce n'est pas le bon jeu ?**) ouvre une recherche dans la liste officielle de la console : choisis le bon jeu, ou « Aucun de ceux-là » pour un hack ou une traduction absents des listes. Ce choix passe avant tout le reste.
+
+Ce qui est lu dans chaque fichier est gardé en cache (taille + date) : seuls les fichiers nouveaux ou modifiés sont relus, en tâche de fond après le scan.
 
 Pour les jeux sur plusieurs fichiers, seul le fichier d'index est listé : le `.cue` (et non ses `.bin`), le `.gdi`, ou le `.m3u` d'un jeu multi-CD.
 

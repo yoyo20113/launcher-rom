@@ -8,3 +8,5 @@
 - **Catalogue** : les profils qui ont une `source` ; dérivé, pas une liste séparée.
 - **Store** (`lib/store.js`) : seul écrivain de `config.json`. Seam : adapter fichier ou mémoire.
 - **Installé** (`config.installed`) : versions des émulateurs du catalogue ; hors du registre, écrit par `main.js` (futur module Installation).
+- **Identité d'un jeu** (`lib/identify.js`) : le jeu officiel qu'un fichier contient (`{ title, by }`), trouvé par son contenu (`lib/romid.js`) dans la **base des jeux** (`lib/gamedb.js`, listes No-Intro / Redump). `by` dit avec quelle certitude : `manual`, `crc`, `serial`, `id`, `name` (sûrs), `guess` (à vérifier), `null` (non reconnu).
+- **Titre officiel** : nom No-Intro / Redump d'un jeu (« Legend of Zelda, The - A Link to the Past (France) »). Sert au nom affiché, aux jaquettes, aux succès, aux triches et aux manuels.

@@ -18,6 +18,9 @@ const { createRetroAchievements } = require('./lib/retroachievements');
 const { createRaConnect } = require('./lib/raconnect');
 const { createGameContent } = require('./lib/gamecontent');
 const cheatInstall = require('./lib/cheatinstall');
+const { createCoverDb } = require('./lib/coverdb');
+const { createGameDb } = require('./lib/gamedb');
+const { createIdentifier } = require('./lib/identify');
 
 const CONFIG_PATH = path.join(app.getPath('userData'), 'config.json');
 const DEFAULT_CONFIG = {
@@ -35,6 +38,10 @@ const registry = createRegistry(store);
 const gameMeta = createGameMeta(store, path.join(app.getPath('userData'), 'covers'));
 const retro = createRetroAchievements({ store, cacheDir: path.join(app.getPath('userData'), 'cache') });
 const content = createGameContent({ store, cacheDir: path.join(app.getPath('userData'), 'cache') });
+// Identification des jeux (nom officiel d'après le contenu de la ROM), voir lib/identify.js
+const coverDb = createCoverDb();
+const gamedb = createGameDb({ cacheDir: path.join(app.getPath('userData'), 'cache'), coverDb });
+const identifier = createIdentifier({ store, cacheDir: path.join(app.getPath('userData'), 'cache'), gamedb });
 // Compte RetroAchievements des émulateurs : jeton chiffré par Windows (le mot de passe n'est jamais gardé)
 const raConnect = createRaConnect({
   store,
@@ -124,7 +131,36 @@ ipcMain.handle('registry:setDefault', (_e, system, id) => {
   return config;
 });
 
-ipcMain.handle('library:scan', () => scanLibrary(config.romFolders));
+const scan = () => scanLibrary(config.romFolders, { coverDb, identify: identifier.identityOf });
+
+// Fichiers pas encore lus / listes officielles manquantes : en tâche de fond, puis l'interface rescanne.
+let identifying = null;
+let identifyAgain = false;
+function identifyInBackground(games) {
+  if (identifying) { identifyAgain = true; return; }
+  if (!identifier.needsWork(games)) return;
+  const send = (ch, p) => win && !win.isDestroyed() && win.webContents.send(ch, p);
+  identifying = identifier.prepare(games, (p) => send('library:identifyProgress', p))
+    .then((changed) => { if (changed) send('library:identified'); })
+    .catch((err) => console.error('Identification :', err))
+    .finally(() => {
+      identifying = null;
+      send('library:identifyProgress', null);
+      if (identifyAgain) { identifyAgain = false; identifyInBackground(scan().games); }
+    });
+}
+
+ipcMain.handle('library:scan', () => {
+  const r = scan();
+  identifyInBackground(r.games);
+  return { ...r, identifying: !!identifying };
+});
+// « Ce n'est pas le bon jeu ? » : recherche dans la liste officielle de la console, puis choix
+ipcMain.handle('identity:search', (_e, { system, query }) => identifier.search(system, query));
+ipcMain.handle('identity:choose', (_e, { gamePath, title }) => {
+  identifier.choose(gamePath, title);
+  return config;
+});
 
 ipcMain.handle('fs:exists', (_e, paths) => paths.map((p) => !!p && fs.existsSync(p)));
 
@@ -558,5 +594,5 @@ if (!app.requestSingleInstanceLock()) {
     setTimeout(() => raConnect.syncAll(), 2000);
   });
 }
-app.on('before-quit', () => store.flush());
+app.on('before-quit', () => { store.flush(); identifier.flush(); });
 app.on('window-all-closed', () => app.quit());
