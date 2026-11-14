@@ -443,6 +443,7 @@ function renderGamePage() {
               showView('settings');
             } }, emu.list.length ? 'Réglages' : 'Ajouter'),
             el('span', { class: 'sub' }, emu.sub))),
+        el('section', { class: 'gp-section' }, el('h2', { class: 'gp-h' }, 'Contenu pour ce jeu'), contentBox(g)),
         others.length ? el('section', { class: 'gp-section' },
           el('h2', { class: 'gp-h' }, `Autres jeux ${sys.name}`),
           el('div', { class: 'gp-box' },
@@ -463,6 +464,190 @@ function renderGamePage() {
     size.classList.toggle('missing', !info.exists);
   });
 }
+
+// ---------- Contenu pour ce jeu : manuel numérisé et codes de triche ----------
+// Réponses gardées pendant la session : la page se redessine souvent (lancement, statut…) sans tout re-chercher.
+const contentCache = new Map(); // "manual|chemin" / "cheats|chemin" -> promesse
+const contentGame = (g) => ({ path: g.path, file: g.file, name: g.name, system: g.system });
+function contentOf(kind, g) {
+  const k = `${kind}|${g.path}`;
+  if (!contentCache.has(k)) {
+    const p = (kind === 'manual' ? api.gameManual : api.gameCheats)(contentGame(g));
+    contentCache.set(k, p);
+    p.then((r) => { if (r.status === 'error') contentCache.delete(k); }); // réessayé à la prochaine ouverture
+  }
+  return contentCache.get(k);
+}
+
+function contentBox(g) {
+  const manual = el('div', { class: 'gp-doc-row' }, el('span', { class: 'ra-note' }, 'Recherche du manuel…'));
+  const cheats = el('div', { class: 'gp-doc-row' }, el('span', { class: 'ra-note' }, 'Recherche des codes de triche…'));
+  contentOf('manual', g).then((r) => { if (state.gamePath === g.path) fillManual(manual, g, r); });
+  contentOf('cheats', g).then((r) => { if (state.gamePath === g.path) fillCheats(cheats, g, r); });
+  return el('div', { class: 'gp-box gp-content' }, manual, cheats);
+}
+
+const docTile = (thumb, title, sub, onclick, tip) => el('button', { class: 'gp-doc', onclick, title: tip || '' },
+  thumb, el('span', { class: 'txt' }, el('strong', {}, title), el('span', {}, sub)));
+
+function fillManual(box, g, r) {
+  const choose = el('button', { class: 'link-btn', onclick: async () => {
+    if ((await api.pickManual(g.path)).ok) { contentCache.delete(`manual|${g.path}`); renderGamePage(); }
+  } }, r.status === 'ok' ? 'Utiliser un autre PDF…' : 'Choisir un PDF…');
+  const actions = el('div', { class: 'gp-doc-actions' }, choose,
+    r.custom ? el('button', { class: 'link-btn', onclick: async () => {
+      await api.clearManual(g.path); contentCache.delete(`manual|${g.path}`); renderGamePage();
+    } }, 'Revenir au manuel trouvé') : null);
+  if (r.status !== 'ok') {
+    return box.replaceChildren(
+      el('div', { class: 'gp-doc off' }, el('span', { class: 'doc-ico' }, '📖'),
+        el('span', { class: 'txt' }, el('strong', {}, 'Manuel du jeu'),
+          el('span', {}, r.status === 'none' ? 'Aucun manuel numérisé trouvé pour ce jeu' : `Recherche impossible : ${r.error}`))),
+      actions);
+  }
+  const thumb = r.thumb ? el('img', { class: 'doc-thumb', src: r.thumb, alt: '' }) : el('span', { class: 'doc-ico' }, '📖');
+  const tile = docTile(thumb, 'Manuel du jeu', r.source === 'local' ? `${r.title} · sur ton ordinateur` : `${r.title} · archive.org`, async () => {
+    tile.classList.add('busy');
+    tile.querySelector('.txt span').textContent = r.source === 'local' ? 'Ouverture…' : 'Téléchargement du manuel…';
+    const res = await api.openManual(contentGame(g), r.id, r.title);
+    tile.classList.remove('busy');
+    tile.querySelector('.txt span').textContent = r.source === 'local' ? `${r.title} · sur ton ordinateur` : `${r.title} · archive.org`;
+    if (!res.ok) toast(`Impossible d'ouvrir le manuel : ${res.error}`, 'error');
+  }, 'Ouvrir le manuel');
+  box.replaceChildren(tile, actions);
+}
+
+function fillCheats(box, g, r) {
+  const sys = state.sysById[g.system]?.name || g.system;
+  if (r.status !== 'ok') {
+    const why = r.status === 'unsupported' ? `Pas de base de codes de triche pour ${sys}`
+      : r.status === 'none' ? 'Aucun code de triche trouvé pour ce jeu' : `Recherche impossible : ${r.error}`;
+    return box.replaceChildren(el('div', { class: 'gp-doc off' }, el('span', { class: 'doc-ico' }, '🎯'),
+      el('span', { class: 'txt' }, el('strong', {}, 'Codes de triche'), el('span', {}, why))));
+  }
+  box.replaceChildren(docTile(el('span', { class: 'doc-ico' }, '🎯'), 'Codes de triche',
+    `${r.count.toLocaleString('fr-FR')} code${r.count > 1 ? 's' : ''} avec leurs effets`, () => openCheats(g, r), r.name));
+}
+
+/** « 9201A570+0000D1F8+… » -> une paire par ligne (Action Replay DS / GBA), sinon un code par ligne. */
+function fmtCheat(code) {
+  const parts = code.split('+').map((s) => s.trim()).filter(Boolean);
+  if (parts.length >= 2 && parts.length % 2 === 0 && parts.every((p) => /^[0-9a-f]{8}$/i.test(p))) {
+    const lines = [];
+    for (let i = 0; i < parts.length; i += 2) lines.push(`${parts[i]} ${parts[i + 1]}`);
+    return lines.join('\n');
+  }
+  return parts.join('\n');
+}
+
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); } catch {
+    const t = el('textarea', { style: 'position:fixed;opacity:0' }); t.value = text; document.body.append(t); t.select();
+    document.execCommand('copy'); t.remove();
+  }
+}
+
+const CHEAT_HELP = {
+  nds: 'melonDS : System → Setup cheat codes, puis colle le code dans un nouveau code.',
+  ps1: 'DuckStation : propriétés du jeu → Triches.',
+  psp: 'PPSSPP : menu pause → Triches (codes CWCheat).',
+};
+const cheatsOpen = () => !$('#cheats-modal').classList.contains('hidden');
+function closeCheats() { $('#cheats-modal').classList.add('hidden'); }
+
+const normCode = (code) => String(code).toUpperCase().replace(/[^0-9A-Z]/g, ''); // comme lib/cheatinstall.js
+
+async function openCheats(g, r) {
+  const norm = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const emulatorId = emulatorFor(g).emu?.id || null;
+  // Émulateur qui recevra les codes, et codes déjà actifs dedans
+  const st = await api.cheatState(contentGame(g), emulatorId);
+  let active = new Set(st.active);
+  const list = el('div', { class: 'cheat-list' });
+  const count = el('span', { class: 'cheat-count' });
+  const activeLabel = el('span');
+  const onlyActive = el('input', { type: 'checkbox', onchange: () => draw(search.value) });
+
+  const markRow = (row) => {
+    const on = active.has(row.dataset.key);
+    row.classList.toggle('on', on);
+    const b = row.querySelector('.use');
+    if (!b) return;
+    b.textContent = on ? '✓ Activé' : `Utiliser dans ${st.emulator}`;
+    b.className = `btn small use${on ? ' on' : ' primary'}`;
+    b.title = on ? `Retirer ce code de ${st.emulator}` : `Ajoute le code dans ${st.emulator} et active les triches`;
+  };
+  const refreshActive = () => {
+    activeLabel.textContent = active.size ? `Actifs seulement (${active.size})` : 'Actifs seulement';
+    for (const row of list.querySelectorAll('.cheat')) markRow(row);
+  };
+  const toggle = async (c, row, btn) => {
+    const on = !active.has(row.dataset.key);
+    btn.disabled = true;
+    const res = await api.useCheat(contentGame(g), emulatorId, { desc: c.desc, code: c.code, extra: c.extra }, on);
+    btn.disabled = false;
+    if (!res.ok) return toast(res.error, 'error');
+    const replaced = on && res.single && active.size > 0;
+    active = new Set(res.active);
+    refreshActive();
+    if (replaced) toast(`${res.emulator} n'accepte qu'un code à la fois : l'ancien a été retiré.`, 'info');
+    else if (on) toast(`« ${c.desc} » ajouté à ${res.emulator} : actif au prochain lancement du jeu.`, 'ok');
+    if (onlyActive.checked) draw(search.value);
+  };
+
+  const draw = (q) => {
+    const words = norm(q).split(/\s+/).filter(Boolean);
+    let shown = 0;
+    const out = [];
+    for (const grp of r.groups) {
+      const head = norm(grp.title);
+      const rows = grp.cheats.filter((c) => (!words.length || words.every((w) => head.includes(w) || norm(c.desc).includes(w)))
+        && (!onlyActive.checked || active.has(normCode(c.code))));
+      if (!rows.length) continue;
+      if (grp.title) out.push(el('div', { class: 'cheat-group' }, grp.title));
+      for (const c of rows) {
+        const text = fmtCheat(c.code);
+        const row = el('div', { class: 'cheat', 'data-key': normCode(c.code) });
+        row.append(
+          el('div', { class: 'desc' }, c.desc),
+          el('div', { class: 'acts' },
+            st.supported ? el('button', { class: 'btn small use', onclick: (e) => toggle(c, row, e.currentTarget) }) : null,
+            el('button', { class: 'btn small', onclick: async (e) => {
+              const b = e.currentTarget;
+              await copyText(text);
+              b.textContent = 'Copié ✓';
+              setTimeout(() => { b.textContent = 'Copier'; }, 1400);
+            } }, 'Copier')),
+          el('pre', { class: 'code' }, text));
+        markRow(row);
+        out.push(row);
+        shown++;
+      }
+    }
+    count.textContent = words.length || onlyActive.checked ? `${shown} / ${r.count} codes` : `${r.count} codes`;
+    list.replaceChildren(...(out.length ? out : [el('p', { class: 'ra-note' },
+      onlyActive.checked && !active.size ? 'Aucun code actif pour ce jeu.' : 'Aucun code ne correspond à ta recherche.')]));
+    list.scrollTop = 0;
+  };
+
+  const search = el('input', { type: 'search', placeholder: 'Rechercher un effet (money, speed, items…)', autocomplete: 'off', oninput: (e) => draw(e.target.value) });
+  const help = st.supported
+    ? `« Utiliser » ajoute le code dans ${st.emulator} et y active les triches : il s'applique au prochain lancement du jeu (relance-le s'il tourne déjà). « ✓ Activé » le retire.`
+    : `${st.emulator ? `${st.emulator} ne peut pas encore recevoir les codes tout seul` : "Aucun émulateur n'est configuré pour cette console"} : copie un code et ajoute-le dans ses triches. ${CHEAT_HELP[g.system] || 'RetroArch : Menu rapide → Triches.'}`;
+  $('#cheats-modal').replaceChildren(el('div', { class: 'cheats-win', role: 'dialog', 'aria-label': 'Codes de triche' },
+    el('header', { class: 'win-head' },
+      el('div', {}, el('h1', {}, `Codes de triche · ${g.name}`), el('div', { class: 'cheat-src' }, `${r.name} · base libretro (RetroArch)`)),
+      el('button', { class: 'btn', onclick: closeCheats }, '✕ Fermer')),
+    el('div', { class: 'cheat-tools' }, search,
+      st.supported ? el('label', { class: 'cheat-only' }, onlyActive, activeLabel) : null, count),
+    el('p', { class: 'hint' }, help, ' Évite d’activer beaucoup de codes à la fois : certains se contredisent ou demandent un code « maître ».'),
+    list));
+  $('#cheats-modal').classList.remove('hidden');
+  draw('');
+  refreshActive();
+  search.focus();
+}
+$('#cheats-modal').addEventListener('mousedown', (e) => { if (e.target.id === 'cheats-modal') closeCheats(); });
 
 api.onGameExited(({ path: p, stats: s }) => {
   if (s) state.config.stats[p] = s;
@@ -504,7 +689,7 @@ window.addEventListener('blur', hideCtx);
 $('#grid').addEventListener('scroll', hideCtx);
 $('#view-game').addEventListener('scroll', hideCtx, { passive: true });
 // Bouton « précédent » de la souris : retour à la bibliothèque
-window.addEventListener('mouseup', (e) => { if (e.button === 3 && state.view === 'game' && !inSettings()) { e.preventDefault(); closeGame(); } });
+window.addEventListener('mouseup', (e) => { if (e.button === 3 && state.view === 'game' && !inSettings() && !cheatsOpen()) { e.preventDefault(); closeGame(); } });
 
 function askName(current, title = 'Modifier le nom') {
   return new Promise((resolve) => {
@@ -1298,12 +1483,14 @@ document.addEventListener('keydown', (e) => {
   const typing = e.target.matches('input, select, textarea');
   if (e.key === 'Escape') {
     if (!$('#ctx').classList.contains('hidden')) return hideCtx();
+    if (cheatsOpen()) return closeCheats();
     if (!$('#rename-modal').classList.contains('hidden')) return $('#rename-cancel').click();
     if (!$('#modal').classList.contains('hidden')) return $('#modal-cancel').click();
     if (inSettings()) return endSettings();
     if (typing) { e.target.blur(); return; }
     if (state.view === 'game') return closeGame();
   }
+  if (cheatsOpen()) return;
   if (state.view === 'game' && !inSettings() && !typing && $('#modal').classList.contains('hidden') && $('#rename-modal').classList.contains('hidden')) {
     if (e.key === 'Backspace') { e.preventDefault(); return closeGame(); }
     if (e.key === 'Enter' && !e.target.matches('button')) { e.preventDefault(); return launchGame(gameByPath(state.gamePath)); }
@@ -1345,12 +1532,14 @@ function pollGamepad(t) {
       }
     } else pad.held = false, pad.nextRepeat = 0;
     if (pressed(0)) {
-      if (!$('#modal').classList.contains('hidden')) $('#modal-choices button')?.click();
+      if (cheatsOpen()) { /* rien : A ne lance pas le jeu derrière la fenêtre des triches */ }
+      else if (!$('#modal').classList.contains('hidden')) $('#modal-choices button')?.click();
       else if (!inSettings() && state.view === 'library' && state.visible[state.selected]) launchGame(state.visible[state.selected]);
       else if (!inSettings() && state.view === 'game') launchGame(gameByPath(state.gamePath));
     }
     if (pressed(1)) {
-      if (!$('#modal').classList.contains('hidden')) $('#modal-cancel').click();
+      if (cheatsOpen()) closeCheats();
+      else if (!$('#modal').classList.contains('hidden')) $('#modal-cancel').click();
       else if (!inSettings() && state.view === 'game') closeGame();
     }
     if (pressed(4)) cycleSystem(-1);
