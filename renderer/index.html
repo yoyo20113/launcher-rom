@@ -12,6 +12,7 @@
     <nav id="nav"></nav>
     <button class="nav-item tool-btn" id="btn-extras">📦 BIOS &amp; clés</button>
     <button class="nav-item tool-btn" id="btn-decrypt">🔓 Déchiffreur Azahar</button>
+    <button class="nav-item tool-btn" id="btn-help" title="Raccourcis clavier et manette ( ? )">⌨ Raccourcis</button>
     <button class="nav-item settings-btn" id="btn-settings">⚙ Réglages<span id="update-badge" class="badge hidden"></span></button>
   </aside>
 
@@ -260,6 +261,15 @@
         <button class="btn primary" id="version-ok">Jouer</button>
         <button class="btn" id="version-cancel">Annuler</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Aide : raccourcis clavier et manette -->
+  <div id="help-modal" class="modal hidden">
+    <div class="modal-box help-box" role="dialog" aria-labelledby="help-title">
+      <h2 id="help-title">Raccourcis</h2>
+      <div id="help-body" class="help-body"></div>
+      <div class="modal-actions"><button class="btn" id="help-close">Fermer</button></div>
     </div>
   </div>
 

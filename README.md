@@ -101,6 +101,9 @@ Sources : [libretro-thumbnails](https://github.com/libretro-thumbnails) (jaquett
 | Lancer | Entrée / double-clic | A |
 | Console précédente / suivante | Page↑ / Page↓ | LB / RB |
 | Rechercher | `/` | |
+| Favori / jeu au hasard | `F` / `R` | |
+| Retour (page d'un jeu) | Échap / Retour | B |
+| Aide des raccourcis | `?` | |
 | Plein écran | F11 | |
 
 ## Arguments des émulateurs

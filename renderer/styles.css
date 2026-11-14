@@ -395,6 +395,16 @@ input:focus, select:focus { border-color: var(--accent); }
 .gp-notes::-webkit-scrollbar { width: 8px; }
 .gp-notes::-webkit-scrollbar-thumb { background: var(--line); border-radius: 4px; }
 
+/* Aide : raccourcis */
+.help-box { width: min(620px, 94vw); max-height: 86vh; display: flex; flex-direction: column; }
+.help-body { overflow-y: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 18px 28px; padding-right: 4px; }
+.help-group h3 { margin: 0 0 8px; font-size: 12px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: #b8bfd1; }
+.help-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.help-row:last-child { border-bottom: 0; }
+.help-row .keys { display: flex; gap: 4px; flex-shrink: 0; }
+kbd { background: var(--bg-3); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 1px 7px; font: 12px/1.6 inherit; color: var(--text); min-width: 22px; text-align: center; }
+@media (max-width: 640px) { .help-body { grid-template-columns: 1fr; } }
+
 /* Favoris */
 .card .fav-star { position: absolute; top: 6px; right: 6px; font-size: 16px; line-height: 1; filter: drop-shadow(0 1px 3px rgba(0,0,0,.8)); pointer-events: none; }
 

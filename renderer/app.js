@@ -1683,6 +1683,7 @@ document.addEventListener('keydown', (e) => {
   const typing = e.target.matches('input, select, textarea');
   if (e.key === 'Escape') {
     if (!$('#ctx').classList.contains('hidden')) return hideCtx();
+    if (helpOpen()) return closeHelp();
     if (cheatsOpen()) return closeCheats();
     if (!$('#rename-modal').classList.contains('hidden')) return $('#rename-cancel').click();
     if (!$('#modal').classList.contains('hidden')) return $('#modal-cancel').click();
@@ -1691,6 +1692,8 @@ document.addEventListener('keydown', (e) => {
     if (state.view === 'game') return closeGame();
   }
   if (cheatsOpen()) return;
+  if (helpOpen()) { if (e.key === '?') { e.preventDefault(); closeHelp(); } return; }
+  if (e.key === '?' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && $('#modal').classList.contains('hidden') && $('#rename-modal').classList.contains('hidden')) { e.preventDefault(); return openHelp(); }
   if (!$('#ident-modal').classList.contains('hidden')) return; // fenêtre « Ce n'est pas le bon jeu ? » ouverte
   if (state.view === 'game' && !inSettings() && !typing && $('#modal').classList.contains('hidden') && $('#rename-modal').classList.contains('hidden')) {
     if (e.key === 'Backspace') { e.preventDefault(); return closeGame(); }
@@ -1714,6 +1717,46 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'PageUp') { e.preventDefault(); cycleSystem(-1); }
 });
 
+// ---------- Aide : raccourcis ----------
+const HELP = [
+  ['Bibliothèque', [
+    [['←', '↑', '↓', '→'], 'Naviguer dans la grille'],
+    [['Entrée'], 'Lancer le jeu sélectionné'],
+    [['/'], 'Rechercher un jeu'],
+    [['F'], 'Ajouter ou retirer des favoris'],
+    [['R'], 'Jeu au hasard dans la liste'],
+    [['Page ↑', 'Page ↓'], 'Console précédente / suivante'],
+    [['Clic droit'], 'Menu du jeu (nom, image, collections…)'],
+  ]],
+  ['Page d’un jeu', [
+    [['Entrée'], 'Jouer'],
+    [['Échap'], 'Retour à la bibliothèque'],
+    [['Retour'], 'Retour à la bibliothèque'],
+  ]],
+  ['Partout', [
+    [['?'], 'Afficher cette aide'],
+    [['Échap'], 'Fermer une fenêtre'],
+    [['F11'], 'Plein écran'],
+  ]],
+  ['Manette', [
+    [['Croix', 'Stick'], 'Naviguer'],
+    [['A'], 'Lancer / valider'],
+    [['B'], 'Retour / annuler'],
+    [['LB', 'RB'], 'Console précédente / suivante'],
+  ]],
+];
+const helpOpen = () => !$('#help-modal').classList.contains('hidden');
+function openHelp() {
+  $('#help-body').replaceChildren(...HELP.map(([title, rows]) => el('section', { class: 'help-group' },
+    el('h3', {}, title),
+    ...rows.map(([keys, label]) => el('div', { class: 'help-row' }, el('span', {}, label), el('span', { class: 'keys' }, keys.map((k) => el('kbd', {}, k))))))));
+  $('#help-modal').classList.remove('hidden');
+  $('#help-close').focus();
+}
+function closeHelp() {
+  $('#help-modal').classList.add('hidden');
+}
+
 // ---------- Manette (A = lancer, croix/stick = naviguer, LB/RB = console) ----------
 const pad = { prev: {}, nextRepeat: 0 };
 function pollGamepad(t) {
@@ -1721,6 +1764,11 @@ function pollGamepad(t) {
   if (gp && document.hasFocus()) {
     const b = (i) => !!gp.buttons[i]?.pressed;
     const pressed = (i) => b(i) && !pad.prev[i];
+    if (helpOpen()) { // aide ouverte : B ferme, rien d'autre ne réagit
+      if (pressed(1) || pressed(0)) closeHelp();
+      pad.prev = Object.fromEntries(gp.buttons.map((x, i) => [i, x.pressed]));
+      return requestAnimationFrame(pollGamepad);
+    }
     if (state.versionPicker) { // fenêtre de choix de la version : haut / bas, A = jouer, B = annuler
       const vp = state.versionPicker;
       if (pressed(12)) vp.move(-1);
@@ -1766,6 +1814,9 @@ function endSettings() {
 
 $('#btn-decrypt').onclick = () => showView('decrypt');
 $('#btn-extras').onclick = () => showView('extras');
+$('#btn-help').onclick = openHelp;
+$('#help-close').onclick = closeHelp;
+$('#help-modal').addEventListener('click', (e) => { if (e.target.id === 'help-modal') closeHelp(); });
 $('#btn-settings').onclick = () => showView('settings');
 $('#btn-empty-settings').onclick = () => showView('settings');
 $('#btn-back').onclick = endSettings;
