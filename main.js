@@ -228,6 +228,25 @@ ipcMain.handle('game:setFavorite', (_e, { gamePath, value }) => {
   gameMeta.toggleFavorite(gamePath, !!value);
   return config;
 });
+// Statut, note et collections : l'interface ne donne que le jeu ; en cas d'erreur la config est renvoyée avec le message
+const metaCall = (fn) => (_e, arg = {}) => {
+  try {
+    const value = fn(arg);
+    return { ok: true, value, config };
+  } catch (err) {
+    return { ok: false, error: err.message, config };
+  }
+};
+ipcMain.handle('game:setStatus', metaCall(({ gamePath, status }) => gameMeta.setStatus(gamePath, status)));
+ipcMain.handle('game:setRating', metaCall(({ gamePath, rating }) => gameMeta.setRating(gamePath, rating)));
+ipcMain.handle('collection:create', metaCall(({ name, gamePath }) => {
+  const n = gameMeta.createCollection(name);
+  if (gamePath) gameMeta.setInCollection(gamePath, n, true);
+  return n;
+}));
+ipcMain.handle('collection:rename', metaCall(({ name, to }) => gameMeta.renameCollection(name, to)));
+ipcMain.handle('collection:delete', metaCall(({ name }) => gameMeta.deleteCollection(name)));
+ipcMain.handle('collection:toggle', metaCall(({ gamePath, name, value }) => gameMeta.setInCollection(gamePath, name, !!value)));
 // Succès RetroAchievements : l'interface ne donne que le jeu ; la clé API ne quitte jamais ce processus
 ipcMain.handle('ra:status', () => ({ user: config.retroAchievements?.user || '', hasKey: !!config.retroAchievements?.key }));
 ipcMain.handle('ra:save', async (_e, { user, key }) => {
@@ -322,23 +341,6 @@ ipcMain.handle('game:openEmulator', async (_e, { game, emulatorId, graphicPacks 
   return { ...res, list };
 });
 
-// ---------- Fichiers complémentaires (BIOS, clés) ----------
-// L'interface ne fournit jamais de destination : on ré-analyse le dossier au moment de copier.
-// ---------- Import des réglages / sauvegardes d'un autre émulateur ----------
-// L'interface ne donne que l'id de l'émulateur cible et le dossier source : les chemins sont recalculés ici.
-const emuById = (id) => config.emulators.find((e) => e.id === id);
-ipcMain.handle('userdata:plan', (_e, { targetId, sourceDir }) => {
-  const t = emuById(targetId);
-  return t ? userdata.planImport(t, sourceDir) : { ok: false, error: 'Émulateur introuvable.' };
-});
-ipcMain.handle('userdata:apply', (_e, { targetId, sourceDir, ids, replaceIds }) => {
-  const t = emuById(targetId);
-  return t ? userdata.applyImport(t, sourceDir, { ids, replaceIds }) : { ok: false, error: 'Émulateur introuvable.' };
-});
-ipcMain.handle('userdata:can', (_e, ids) => Object.fromEntries(ids.map((id) => [id, userdata.canImport(emuById(id))])));
-
-// Fichiers requis manquants, par id d'émulateur (pour les onglets de réglages)
-ipcMain.handle('extras:missing', (_e, ids) => Object.fromEntries(ids.map((id) => [id, extras.missingDependencies(config.emulators.find((e) => e.id === id))])));
 // ---------- Export / import des sauvegardes ----------
 const savesCtx = () => ({ games: scanLibrary(config.romFolders).games, emulators: config.emulators, defaults: config.defaults });
 ipcMain.handle('saves:export', async () => {
@@ -371,6 +373,23 @@ ipcMain.handle('saves:import', async () => {
   }
 });
 
+// ---------- Fichiers complémentaires (BIOS, clés) ----------
+// L'interface ne fournit jamais de destination : on ré-analyse le dossier au moment de copier.
+// ---------- Import des réglages / sauvegardes d'un autre émulateur ----------
+// L'interface ne donne que l'id de l'émulateur cible et le dossier source : les chemins sont recalculés ici.
+const emuById = (id) => config.emulators.find((e) => e.id === id);
+ipcMain.handle('userdata:plan', (_e, { targetId, sourceDir }) => {
+  const t = emuById(targetId);
+  return t ? userdata.planImport(t, sourceDir) : { ok: false, error: 'Émulateur introuvable.' };
+});
+ipcMain.handle('userdata:apply', (_e, { targetId, sourceDir, ids, replaceIds }) => {
+  const t = emuById(targetId);
+  return t ? userdata.applyImport(t, sourceDir, { ids, replaceIds }) : { ok: false, error: 'Émulateur introuvable.' };
+});
+ipcMain.handle('userdata:can', (_e, ids) => Object.fromEntries(ids.map((id) => [id, userdata.canImport(emuById(id))])));
+
+// Fichiers requis manquants, par id d'émulateur (pour les onglets de réglages)
+ipcMain.handle('extras:missing', (_e, ids) => Object.fromEntries(ids.map((id) => [id, extras.missingDependencies(config.emulators.find((e) => e.id === id))])));
 ipcMain.handle('extras:scan', (_e, folder) => {
   if (!folder || !fs.existsSync(folder)) return { ok: false, error: 'Dossier introuvable.' };
   return { ok: true, items: extras.planExtras(folder, config.emulators) };

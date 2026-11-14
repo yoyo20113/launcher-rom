@@ -20,6 +20,7 @@ const state = {
   filter: 'all', // 'all' | 'recent' | id de console
   search: '',
   sort: 'name',
+  statusFilter: '', // '' | 'todo' | 'playing' | 'done' | 'dropped' | 'none'
   visible: [],
   selected: 0,
   launching: false,
@@ -41,7 +42,6 @@ async function rescan(silent = false) {
   state.games = games.map((g) => ({ ...g, origName: g.name, origCover: g.cover }));
   decorateGames();
   const parts = [`${games.length} jeu${games.length > 1 ? 'x' : ''}`];
-  if (unknown.length) parts.push(`${unknown.length} fichier(s) non reconnu(s)`);
   if (missingFolders.length) parts.push(`dossier(s) introuvable(s) : ${missingFolders.join(', ')}`);
   $('#scan-info').textContent = state.config.romFolders.length ? parts.join(' · ') : '';
   if (unknown.length) console.info('Fichiers non reconnus :', unknown);
@@ -72,6 +72,14 @@ function applyConfig(config) {
 
 const isFav = (g) => !!state.config.favorites?.[g.path];
 
+// Statut et note d'un jeu (config.gameState), collections (config.collections : nom -> chemins)
+const STATUS = { todo: ['📌', 'À jouer'], playing: ['▶', 'En cours'], done: ['✅', 'Terminé'], dropped: ['🚫', 'Abandonné'] };
+const gameState = (g) => state.config.gameState?.[g.path] || {};
+const collections = () => state.config.collections || {};
+const COL = 'col:';
+const collectionOf = (filter) => (filter.startsWith(COL) ? filter.slice(COL.length) : null);
+const inCollection = (g, name) => !!collections()[name]?.includes(g.path);
+
 function stats(g) {
   return state.config.stats[g.path] || { plays: 0, last: 0 };
 }
@@ -81,7 +89,9 @@ function computeVisible() {
   let list = state.games;
   if (state.filter === 'recent') list = list.filter((g) => stats(g).last);
   else if (state.filter === 'favorites') list = list.filter(isFav);
+  else if (collectionOf(state.filter) !== null) list = list.filter((g) => inCollection(g, collectionOf(state.filter)));
   else if (state.filter !== 'all') list = list.filter((g) => g.system === state.filter);
+  if (state.statusFilter) list = list.filter((g) => (state.statusFilter === 'none' ? !gameState(g).status : gameState(g).status === state.statusFilter));
   if (q) list = list.filter((g) => g.name.toLowerCase().includes(q) || g.file.toLowerCase().includes(q));
   list = [...list];
   const sort = state.filter === 'recent' && state.sort === 'name' ? 'recent' : state.sort;
@@ -108,6 +118,14 @@ function renderNav() {
   nav.append(item('recent', '🕒 Récents', recentCount));
   nav.append(el('div', { class: 'nav-sep' }));
   for (const s of state.systems) if (counts[s.id]) nav.append(item(s.id, s.name, counts[s.id], s.color));
+
+  nav.append(el('div', { class: 'nav-sep' }));
+  nav.append(el('div', { class: 'nav-head' }, 'Collections',
+    el('button', { title: 'Nouvelle collection', 'aria-label': 'Nouvelle collection', onclick: () => newCollection() }, '＋')));
+  for (const [name, paths] of Object.entries(collections())) {
+    const n = state.games.filter((g) => paths.includes(g.path)).length;
+    nav.append(item(COL + name, `📚 ${name}`, n));
+  }
 }
 
 function setFilter(id) {
@@ -132,7 +150,9 @@ function cardFor(g, i) {
     onclick: () => { select(i, false); openGame(g); },
     oncontextmenu: (e) => { e.preventDefault(); select(i, false); showCtx(g, e.clientX, e.clientY); },
   },
-    el('div', { class: 'cover' }, cover, isFav(g) ? el('span', { class: 'fav-star', title: 'Favori' }, '⭐') : null, el('div', { class: 'play', onclick: (e) => { e.stopPropagation(); launchGame(g); } }, '▶')),
+    el('div', { class: 'cover' }, cover, isFav(g) ? el('span', { class: 'fav-star', title: 'Favori' }, '⭐') : null,
+      gameState(g).status ? el('span', { class: 'status-badge', title: STATUS[gameState(g).status][1] }, STATUS[gameState(g).status][0]) : null,
+      gameState(g).rating ? el('span', { class: 'rating', title: `Ma note : ${gameState(g).rating}/5` }, `★ ${gameState(g).rating}`) : null, el('div', { class: 'play', onclick: (e) => { e.stopPropagation(); launchGame(g); } }, '▶')),
     el('div', { class: 'title' }, g.name),
     el('div', { class: 'meta' }, el('span', { class: 'swatch', style: `background:${sys.color}` }), sys.name));
 }
@@ -140,11 +160,38 @@ function cardFor(g, i) {
 function renderGrid() {
   state.visible = computeVisible();
   if (state.selected >= state.visible.length) state.selected = Math.max(0, state.visible.length - 1);
-  const title = state.filter === 'all' ? 'Tous les jeux' : state.filter === 'recent' ? 'Récents' : state.filter === 'favorites' ? 'Favoris' : state.sysById[state.filter]?.name;
+  const col = collectionOf(state.filter);
+  const title = state.filter === 'all' ? 'Tous les jeux' : state.filter === 'recent' ? 'Récents' : state.filter === 'favorites' ? 'Favoris' : col !== null ? `📚 ${col}` : state.sysById[state.filter]?.name;
   $('#lib-title').textContent = title || 'Jeux';
+  $('#col-rename').classList.toggle('hidden', col === null);
+  $('#col-delete').classList.toggle('hidden', col === null);
+  renderContinue();
   const grid = $('#grid');
   grid.replaceChildren(...state.visible.map(cardFor));
-  $('#empty').classList.toggle('hidden', state.visible.length > 0 || state.search !== '');
+  $('#empty').classList.toggle('hidden', state.visible.length > 0 || state.search !== '' || state.statusFilter !== '' || collectionOf(state.filter) !== null);
+}
+
+/** Rangée « Continuer à jouer » : les derniers jeux lancés, en haut de « Tous les jeux ». */
+function renderContinue() {
+  const box = $('#continue');
+  const recent = state.filter === 'all' && !state.search.trim() && !state.statusFilter
+    ? state.games.filter((g) => stats(g).last).sort((a, b) => stats(b).last - stats(a).last).slice(0, 8)
+    : [];
+  box.classList.toggle('hidden', !recent.length);
+  box.replaceChildren(...(recent.length ? [
+    el('h2', {}, 'Continuer à jouer'),
+    el('div', { class: 'continue-row' }, recent.map((g) => {
+      const sys = state.sysById[g.system] || { name: g.system, color: '#444' };
+      const st = stats(g);
+      return el('div', { class: 'continue-item', role: 'button', tabindex: '0', title: g.file,
+        onclick: () => openGame(g),
+        onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); openGame(g); } },
+        oncontextmenu: (e) => { e.preventDefault(); showCtx(g, e.clientX, e.clientY); } },
+        el('div', { class: 'thumb' }, coverEl(g, sys)),
+        el('div', { class: 'txt' }, el('strong', {}, g.name), el('span', {}, `${sys.name} · ${fmtDay(st.last)}`), st.time ? el('div', {}, el('span', {}, fmtDuration(st.time))) : null),
+        el('button', { class: 'go', title: 'Jouer', 'aria-label': `Jouer à ${g.name}`, onclick: (e) => { e.stopPropagation(); launchGame(g); } }, '▶'));
+    })),
+  ] : []));
 }
 
 function select(i, scroll = true) {
@@ -258,6 +305,65 @@ function fillAchievements(box, r) {
   ].filter(Boolean));
 }
 
+/** Statut, note et collections du jeu, modifiables depuis sa page. */
+function mineBox(g) {
+  const gs = gameState(g);
+  const names = Object.keys(collections());
+  const rate = (n) => saveMeta(api.setGameRating(g.path, gs.rating === n ? 0 : n));
+  return el('div', { class: 'gp-box gp-mine' },
+    el('div', { class: 'row' }, el('span', { class: 'lbl' }, 'Statut'),
+      ...Object.entries(STATUS).map(([k, [ico, label]]) =>
+        el('button', { class: `chip${gs.status === k ? ' on' : ''}`, onclick: () => saveMeta(api.setGameStatus(g.path, gs.status === k ? '' : k)) }, `${ico} ${label}`))),
+    el('div', { class: 'row stars' }, el('span', { class: 'lbl' }, 'Ma note'),
+      ...[1, 2, 3, 4, 5].map((n) => el('button', { class: n <= (gs.rating || 0) ? 'on' : '', title: `${n} / 5`, 'aria-label': `${n} sur 5`, onclick: () => rate(n) }, '★')),
+      gs.rating ? el('button', { class: 'clear', onclick: () => saveMeta(api.setGameRating(g.path, 0)) }, 'effacer') : null),
+    el('div', { class: 'row' }, el('span', { class: 'lbl' }, 'Collections'),
+      ...names.map((n) => el('button', { class: `chip${inCollection(g, n) ? ' on' : ''}`, onclick: () => saveMeta(api.toggleInCollection(g.path, n, !inCollection(g, n))) }, n)),
+      el('button', { class: 'chip', onclick: () => newCollection(g) }, '＋ Nouvelle')));
+}
+
+/** Applique la réponse d'un appel de statut / note / collection (config à jour, ou message d'erreur). */
+async function saveMeta(promise) {
+  const r = await promise;
+  if (!r.ok) toast(r.error, 'error');
+  applyConfig(r.config);
+  return r;
+}
+
+async function newCollection(game) {
+  const name = await askName('', 'Nouvelle collection');
+  if (name === null) return;
+  const r = await saveMeta(api.createCollection(name, game?.path));
+  if (r.ok && !game) toast(`Collection « ${r.value} » créée : ajoute-y des jeux par clic droit`, 'ok');
+  return r;
+}
+
+async function renameCollection() {
+  const old = collectionOf(state.filter);
+  const name = await askName(old, 'Renommer la collection');
+  if (name === null) return;
+  const r = await saveMeta(api.renameCollection(old, name));
+  if (r.ok) setFilter(COL + r.value);
+}
+
+async function deleteCollection() {
+  const name = collectionOf(state.filter);
+  if (!confirm(`Supprimer la collection « ${name} » ? Les jeux ne sont pas supprimés.`)) return;
+  await saveMeta(api.deleteCollection(name));
+  setFilter('all');
+}
+
+/** Ouvre la page d'un jeu tiré au hasard dans la liste affichée. */
+function randomGame() {
+  const list = state.visible;
+  if (!list.length) return toast('Aucun jeu dans cette liste.');
+  let g = list[Math.floor(Math.random() * list.length)];
+  if (list.length > 1 && g.path === state.randomLast) g = list[(list.indexOf(g) + 1) % list.length]; // pas deux fois de suite le même
+  state.randomLast = g.path;
+  select(state.visible.indexOf(g), false);
+  openGame(g);
+}
+
 function renderGamePage() {
   const page = $('#view-game');
   const g = gameByPath(state.gamePath);
@@ -317,6 +423,7 @@ function renderGamePage() {
 
     el('div', { class: 'gp-body' },
       el('div', {},
+        el('section', { class: 'gp-section' }, el('h2', { class: 'gp-h' }, 'Ma fiche'), mineBox(g)),
         el('section', { class: 'gp-section' }, el('h2', { class: 'gp-h' }, 'Activité'), el('div', { class: 'gp-box' }, ...activity)),
         el('section', { class: 'gp-section' }, el('h2', { class: 'gp-h' }, '🏆 Succès'), ra),
         el('section', { class: 'gp-section' }, el('h2', { class: 'gp-h' }, 'Informations'),
@@ -360,6 +467,7 @@ function renderGamePage() {
 api.onGameExited(({ path: p, stats: s }) => {
   if (s) state.config.stats[p] = s;
   if (state.view === 'game' && state.gamePath === p) renderGamePage();
+  else if (state.view === 'library') renderContinue();
 });
 
 // ---------- Menu clic droit d'un jeu ----------
@@ -375,6 +483,10 @@ function showCtx(game, x, y) {
     item('✏ Modifier le nom', () => renameGame(game)),
     item("🖼 Modifier l'image", () => pickCover(game)),
     item("⚙ Modifier les paramètres dans l'émulateur", () => openGameEmulator(game)),
+    ...Object.keys(collections()).slice(0, 8).map((n) => inCollection(game, n)
+      ? item(`➖ Retirer de « ${n} »`, () => saveMeta(api.toggleInCollection(game.path, n, false)))
+      : item(`📚 Ajouter à « ${n} »`, () => saveMeta(api.toggleInCollection(game.path, n, true)))),
+    item('📚 Nouvelle collection avec ce jeu…', () => newCollection(game)),
     item('💾 Ouvrir le dossier de sauvegarde', () => openSaveFolder(game)),
     game.system === 'wiiu' ? item('🎨 Ouvrir les packs graphiques', () => openGameEmulator(game, undefined, true)) : null,
     ov.name || ov.cover ? el('hr') : null,
@@ -394,8 +506,9 @@ $('#view-game').addEventListener('scroll', hideCtx, { passive: true });
 // Bouton « précédent » de la souris : retour à la bibliothèque
 window.addEventListener('mouseup', (e) => { if (e.button === 3 && state.view === 'game' && !inSettings()) { e.preventDefault(); closeGame(); } });
 
-function askName(current) {
+function askName(current, title = 'Modifier le nom') {
   return new Promise((resolve) => {
+    $('#rename-title').textContent = title;
     const modal = $('#rename-modal');
     const input = $('#rename-input');
     const done = (v) => { modal.classList.add('hidden'); resolve(v); };
@@ -787,8 +900,21 @@ async function checkUpdates(force = false) {
   if (!ids.length) return;
   renderCatalog();
   Object.assign(installs.updates, await api.checkUpdates(force));
+  renderUpdateBadge();
   if (!inSettings()) return;
   renderCatalog();
+}
+
+/** Pastille sur « Réglages » : nombre d'émulateurs installés qui ont une nouvelle version. */
+function renderUpdateBadge() {
+  const installed = state.config.installed || {};
+  const names = Object.keys(installed).filter((id) => installs.updates[id]?.latest && installs.updates[id].upToDate === false)
+    .map((id) => state.catalog.find((c) => c.id === id)?.name || id);
+  const badge = $('#update-badge');
+  badge.textContent = String(names.length);
+  badge.classList.toggle('hidden', !names.length);
+  badge.title = names.length ? `Mise à jour disponible : ${names.join(', ')}` : '';
+  return names;
 }
 
 /** Émulateurs à installer ou à mettre à jour (utilisé par « Tout installer ») */
@@ -880,6 +1006,7 @@ async function installOne(id) {
   if (res.ok) {
     state.config = res.config;
     installs.updates[id] = { latest: { version: res.version }, upToDate: true };
+    renderUpdateBadge();
     toast(`${entry.name} ${res.version} installé${res.added.length ? ` : ${res.added.map((e) => e.name).join(', ')}` : ' (mis à jour)'}`, 'ok', 6000);
     raToast(res.ra);
     renderEmulators();
@@ -972,25 +1099,6 @@ $('#ra-save').onclick = async () => {
   msg.textContent = r.cleared ? 'Compte retiré.' : r.ok ? `✓ Connecté : ${r.user}` : `✗ ${r.error}`;
 };
 
-function renderSettings() {
-  renderRetro();
-  renderFolders();
-  renderCatalog();
-  checkUpdates();
-  renderEmulators();
-}
-
-// ---------- BIOS & clés ----------
-const ex = { folder: null, items: [] };
-const EX_STATUS = {
-  new: ['ok', '✓ sera ajouté'],
-  same: ['', 'déjà présent'],
-  exists: ['warn', '⚠ existe déjà (différent, non écrasé)'],
-  'no-emulator': ['ko', '✗ émulateur absent'],
-  manual: ['warn', 'à installer depuis l\'émulateur'],
-};
-
-function renderExtras() {
 // ---------- Sauvegardes : export / import ----------
 async function runSaves(button, call, describe) {
   const msg = $('#saves-msg');
@@ -1018,6 +1126,25 @@ $('#btn-saves-import').onclick = () => runSaves('import', () => api.importSaves(
   return (r.skipped.length && !r.placed && !r.replaced ? '✗ ' : '✓ ') + parts.join(' · ');
 });
 
+function renderSettings() {
+  renderRetro();
+  renderFolders();
+  renderCatalog();
+  checkUpdates();
+  renderEmulators();
+}
+
+// ---------- BIOS & clés ----------
+const ex = { folder: null, items: [] };
+const EX_STATUS = {
+  new: ['ok', '✓ sera ajouté'],
+  same: ['', 'déjà présent'],
+  exists: ['warn', '⚠ existe déjà (différent, non écrasé)'],
+  'no-emulator': ['ko', '✗ émulateur absent'],
+  manual: ['warn', 'à installer depuis l\'émulateur'],
+};
+
+function renderExtras() {
   $('#ex-folder').textContent = ex.folder || '';
   const box = $('#ex-list');
   if (!ex.folder) return box.replaceChildren();
@@ -1185,6 +1312,7 @@ document.addEventListener('keydown', (e) => {
   if (inSettings() || state.view !== 'library') return;
   if (e.key === '/' && !typing) { e.preventDefault(); $('#search').focus(); return; }
   if (typing && e.target.id !== 'search') return;
+  if ((e.key === 'r' || e.key === 'R') && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) { randomGame(); return; }
   if ((e.key === 'f' || e.key === 'F') && !typing && !e.ctrlKey && !e.metaKey && state.visible[state.selected]) { toggleFavorite(state.visible[state.selected]); return; }
   const map = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
   if (map[e.key] && !(typing && ['ArrowLeft', 'ArrowRight'].includes(e.key))) {
@@ -1245,6 +1373,10 @@ $('#btn-empty-settings').onclick = () => showView('settings');
 $('#btn-back').onclick = endSettings;
 $('#btn-refresh').onclick = () => rescan();
 $('#search').oninput = (e) => { state.search = e.target.value; state.selected = 0; renderGrid(); };
+$('#status-filter').onchange = (e) => { state.statusFilter = e.target.value; state.selected = 0; renderGrid(); };
+$('#btn-random').onclick = randomGame;
+$('#col-rename').onclick = renameCollection;
+$('#col-delete').onclick = deleteCollection;
 $('#sort').onchange = (e) => { state.sort = e.target.value; renderGrid(); };
 
 $('#btn-add-folder').onclick = async () => {
@@ -1290,6 +1422,12 @@ $('#btn-add-emu').onclick = async () => {
   state.catalog = await api.catalog();
   $('#config-path').textContent = `Configuration enregistrée dans : ${init.configPath}`;
   await rescan(true);
+  // Nouvelles versions des émulateurs : vérifié en arrière-plan, sans bloquer le démarrage
+  api.checkUpdates(false).then((u) => {
+    Object.assign(installs.updates, u);
+    const names = renderUpdateBadge();
+    if (names.length) toast(`Mise à jour disponible : ${names.join(', ')} (Réglages → Émulateurs fournis)`, 'info', 8000);
+  }).catch(() => {});
   if (!state.config.romFolders.length || !state.config.emulators.length) showView('settings');
   $('#grid').focus();
   requestAnimationFrame(pollGamepad);
