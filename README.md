@@ -2,7 +2,23 @@
 
 Un launcher qui rassemble tous tes émulateurs : tu choisis un jeu, il se lance tout seul avec le bon émulateur.
 
-## Lancer
+## Installer (pour jouer)
+
+Lance **`Launcher-ROM-Setup-<version>.exe`** : un installeur Windows classique (choix du dossier, raccourcis, désinstallation dans les Paramètres Windows). Rien d'autre à installer, pas besoin de Node.js.
+
+La base de jaquettes (~1,7 Go) n'est pas dans l'installeur : **Réglages → Base de jaquettes → Télécharger**. Elle va dans les données de l'app (`%APPDATA%\launcher-rom\jaquettes`).
+
+### Créer l'installeur
+
+```bash
+npm run dist
+```
+
+Il sort dans `dist\` (`dist\win-unpacked\` contient la version non installée, pour essayer). C'est **ce fichier-là** qu'on distribue, jamais le dossier du projet zippé : les `.bat`, les scripts PowerShell et `node_modules` en vrac sont signalés par les antivirus (détections « heuristiques », fausses alertes).
+
+L'installeur n'est pas signé (il faut un certificat de signature de code payant). Windows SmartScreen peut donc afficher « Windows a protégé votre ordinateur » : *Informations complémentaires → Exécuter quand même*. Pour le signer : définir `CSC_LINK` (chemin du certificat .pfx) et `CSC_KEY_PASSWORD` avant `npm run dist`, electron-builder s'occupe du reste.
+
+## Lancer depuis le code (développement)
 
 Double-clique sur **`setup.bat`** : il installe les dépendances (`node_modules`, Electron compris) et télécharge la base de jaquettes (`jaquettes\`, ~1,7 Go, seulement si elle n'est pas déjà là ; `setup.bat --covers` la refait). Puis :
 

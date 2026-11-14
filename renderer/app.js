@@ -1568,7 +1568,38 @@ $('#btn-saves-import').onclick = () => runSaves('import', () => api.importSaves(
   return (r.skipped.length && !r.placed && !r.replaced ? '✗ ' : '✓ ') + parts.join(' · ');
 });
 
+// ---------- Base de jaquettes ----------
+async function renderCovers() {
+  const { built, total, running } = await api.coversInfo();
+  const btn = $('#btn-covers');
+  btn.disabled = running;
+  btn.textContent = built ? '⟳ Mettre à jour' : '⬇ Télécharger';
+  if (running) return;
+  const msg = $('#covers-msg');
+  msg.className = `status ${built >= total ? 'ok' : ''}`;
+  msg.textContent = built ? `${built}/${total} consoles téléchargées.` : 'Pas encore téléchargée.';
+}
+api.onCoversProgress((p) => {
+  const msg = $('#covers-msg');
+  msg.className = 'status';
+  msg.textContent = `${p.done}/${p.total} consoles · ${p.system} : ${p.text}`;
+});
+$('#btn-covers').onclick = async () => {
+  const btn = $('#btn-covers');
+  const msg = $('#covers-msg');
+  btn.disabled = true;
+  msg.className = 'status';
+  msg.textContent = 'Démarrage…';
+  const r = await api.buildCovers();
+  btn.disabled = false;
+  msg.className = `status ${r.ok ? 'ok' : 'ko'}`;
+  msg.textContent = r.ok ? `✓ Base de jaquettes prête (${r.built} consoles).` : `✗ ${r.error}`;
+  btn.textContent = r.built ? '⟳ Mettre à jour' : '⬇ Télécharger';
+  rescan(true);
+};
+
 function renderSettings() {
+  renderCovers();
   renderRetro();
   renderFolders();
   renderCatalog();

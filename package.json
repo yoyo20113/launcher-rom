@@ -7,12 +7,55 @@
   "scripts": {
     "start": "electron .",
     "covers": "electron scripts/fetch-covers.js",
-    "test": "node test/smoke.js && node test/decrypt3ds.js && node test/coverdb.js && node test/retroachievements.js && node test/saves.js && node test/gamemeta.js && node test/gamecontent.js && node test/cheatinstall.js && node test/identify.js && node test/romshop.js && node test/mods.js"
+    "test": "node test/smoke.js && node test/decrypt3ds.js && node test/coverdb.js && node test/retroachievements.js && node test/saves.js && node test/gamemeta.js && node test/gamecontent.js && node test/cheatinstall.js && node test/identify.js && node test/romshop.js && node test/mods.js",
+    "dist": "electron-builder --win"
   },
   "devDependencies": {
-    "electron": "^45.3.2"
+    "electron": "^45.3.2",
+    "electron-builder": "^26.18.0"
   },
   "dependencies": {
     "7zip-bin": "^5.2.0"
+  },
+  "author": "yoyo20113",
+  "build": {
+    "appId": "com.launcherrom.app",
+    "productName": "Launcher ROM",
+    "copyright": "Launcher ROM",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "lib/**",
+      "renderer/**",
+      "scripts/**",
+      "!lib/covers.js",
+      "!node_modules/7zip-bin/{mac,linux}/**",
+      "!node_modules/7zip-bin/win/{ia32,arm64}/**",
+      "!node_modules/7zip-bin/7x.sh"
+    ],
+    "asarUnpack": [
+      "lib/uiauto.ps1",
+      "node_modules/7zip-bin/win/**"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "shortcutName": "Launcher ROM",
+      "artifactName": "Launcher-ROM-Setup-${version}.${ext}"
+    }
   }
 }
