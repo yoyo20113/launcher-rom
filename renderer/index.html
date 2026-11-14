@@ -247,6 +247,22 @@
     </div>
   </div>
 
+  <div id="ident-modal" class="modal hidden">
+    <div class="modal-box ident-box">
+      <h2>Ce n'est pas le bon jeu ?</h2>
+      <p id="ident-current" class="muted ident-current"></p>
+      <input id="ident-input" type="text" autocomplete="off" placeholder="Cherche le vrai jeu (ex. zelda minish)" style="width:100%" />
+      <div id="ident-results" class="ident-results"></div>
+      <div class="modal-actions" style="gap:8px; justify-content:space-between">
+        <div style="display:flex; gap:8px">
+          <button class="btn" id="ident-none" title="Le jeu n'est dans aucune liste (hack, traduction…) : le nom du fichier reste">Aucun de ceux-là</button>
+          <button class="btn hidden" id="ident-auto">Détection automatique</button>
+        </div>
+        <button class="btn" id="ident-cancel">Fermer</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toasts"></div>
   <script src="app.js"></script>
 </body>
