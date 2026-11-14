@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld('api', {
   pickGameCover: (gamePath) => ipcRenderer.invoke('game:pickCover', gamePath),
   setFavorite: (gamePath, value) => ipcRenderer.invoke('game:setFavorite', { gamePath, value }),
   setGameStatus: (gamePath, status) => ipcRenderer.invoke('game:setStatus', { gamePath, status }),
+  setGameNotes: (gamePath, text) => ipcRenderer.invoke('game:setNotes', { gamePath, text }),
+  setVersionChoice: (group, gamePath) => ipcRenderer.invoke('game:setVersionChoice', { group, gamePath }),
   setGameRating: (gamePath, rating) => ipcRenderer.invoke('game:setRating', { gamePath, rating }),
   createCollection: (name, gamePath) => ipcRenderer.invoke('collection:create', { name, gamePath }),
   renameCollection: (name, to) => ipcRenderer.invoke('collection:rename', { name, to }),

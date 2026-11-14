@@ -277,6 +277,8 @@ const metaCall = (fn) => (_e, arg = {}) => {
   }
 };
 ipcMain.handle('game:setStatus', metaCall(({ gamePath, status }) => gameMeta.setStatus(gamePath, status)));
+ipcMain.handle('game:setNotes', metaCall(({ gamePath, text }) => gameMeta.setNotes(gamePath, text)));
+ipcMain.handle('game:setVersionChoice', metaCall(({ group, gamePath }) => gameMeta.setVersionChoice(group, gamePath)));
 ipcMain.handle('game:setRating', metaCall(({ gamePath, rating }) => gameMeta.setRating(gamePath, rating)));
 ipcMain.handle('collection:create', metaCall(({ name, gamePath }) => {
   const n = gameMeta.createCollection(name);

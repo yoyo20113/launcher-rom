@@ -39,4 +39,18 @@ assert.throws(() => meta.renameCollection('Multi', 'à finir'), /existe déjà/)
 meta.deleteCollection('Multi');
 assert.deepStrictEqual(Object.keys(adapter.saved.collections), ['À finir']);
 
+// Notes et version choisie
+meta.setNotes(A, 'boss : feu');
+assert.deepStrictEqual(adapter.saved.gameState[A], { notes: 'boss : feu' });
+meta.setStatus(A, 'done');
+meta.setNotes(A, '   ');
+assert.deepStrictEqual(adapter.saved.gameState[A], { status: 'done' }, 'notes vides retirées, le reste gardé');
+meta.setStatus(A, '');
+assert.strictEqual(adapter.saved.gameState[A], undefined);
+meta.setVersionChoice('snes|sonic', B);
+assert.strictEqual(adapter.saved.versionChoice['snes|sonic'], B);
+meta.setVersionChoice('snes|sonic', '');
+assert.deepStrictEqual(adapter.saved.versionChoice, {});
+assert.throws(() => meta.setVersionChoice('', B), /inconnu/);
+
 console.log('gamemeta : OK');
