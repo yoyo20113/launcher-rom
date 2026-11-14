@@ -1,6 +1,18 @@
+// Version installée : le launcher se relance lui-même avec --build-covers pour construire la base de jaquettes
+// (le script ne peut pas être lancé à part, il est dans l'archive de l'app). Rien d'autre ne démarre.
+if (process.argv.includes('--build-covers')) {
+  require('./scripts/fetch-covers');
+  return;
+}
+
 const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage } = require('electron');
 const fs = require('fs');
 const path = require('path');
+const { spawn } = require('child_process');
+
+// Mêmes données en version installée (nom « Launcher ROM ») qu'avec `npm start` (nom du package : launcher-rom),
+// sauf si --user-data-dir est donné (essais à côté de l'app habituelle)
+if (!app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', path.join(app.getPath('appData'), 'launcher-rom'));
 const { SYSTEMS, byId } = require('./lib/systems');
 const { scanLibrary } = require('./lib/scanner');
 const { detectEmulators, launch, PRESETS } = require('./lib/emulators');
@@ -21,7 +33,7 @@ const { createGameContent } = require('./lib/gamecontent');
 const cheatInstall = require('./lib/cheatinstall');
 const { createMods } = require('./lib/mods');
 const modFolders = require('./lib/modfolders');
-const { createCoverDb } = require('./lib/coverdb');
+const { createCoverDb, DEFAULT_DIR: REPO_COVERS_DIR } = require('./lib/coverdb');
 const { createGameDb } = require('./lib/gamedb');
 const { createIdentifier } = require('./lib/identify');
 
@@ -43,7 +55,10 @@ const retro = createRetroAchievements({ store, cacheDir: path.join(app.getPath('
 const mods = createMods({ store, dir: path.join(app.getPath('userData'), 'mods') });
 const content = createGameContent({ store, cacheDir: path.join(app.getPath('userData'), 'cache') });
 // Identification des jeux (nom officiel d'après le contenu de la ROM), voir lib/identify.js
-const coverDb = createCoverDb();
+// Base de jaquettes : à côté du code avec `npm start` (setup.bat / npm run covers), dans les données de l'app
+// en version installée (téléchargée depuis les réglages, trop lourde pour l'installeur).
+const COVERS_DIR = app.isPackaged ? path.join(app.getPath('userData'), 'jaquettes') : REPO_COVERS_DIR;
+const coverDb = createCoverDb(COVERS_DIR);
 const gamedb = createGameDb({ cacheDir: path.join(app.getPath('userData'), 'cache'), coverDb });
 const identifier = createIdentifier({ store, cacheDir: path.join(app.getPath('userData'), 'cache'), gamedb });
 // Compte RetroAchievements des émulateurs : jeton chiffré par Windows (le mot de passe n'est jamais gardé).
@@ -176,6 +191,53 @@ ipcMain.handle('library:scan', () => {
   const r = scan();
   identifyInBackground(r.games);
   return { ...r, identifying: !!identifying };
+});
+
+// ---------- Base de jaquettes (scripts/fetch-covers.js, dans un processus à part) ----------
+const COVER_SYSTEMS = 20; // consoles traitées par fetch-covers.js (19 de libretro-thumbnails + Switch)
+const coverSystemsBuilt = () => {
+  try {
+    return fs.readdirSync(COVERS_DIR).filter((d) => fs.existsSync(path.join(COVERS_DIR, d, 'index.json'))).length;
+  } catch {
+    return 0;
+  }
+};
+let coversJob = null;
+let coversChild = null; // arrêté si on quitte le launcher (il reprendra au prochain téléchargement)
+ipcMain.handle('covers:info', () => ({ dir: COVERS_DIR, built: coverSystemsBuilt(), total: COVER_SYSTEMS, running: !!coversJob }));
+ipcMain.handle('covers:build', (e) => {
+  if (coversJob) return coversJob;
+  const send = (p) => !e.sender.isDestroyed() && e.sender.send('covers:progress', p);
+  // En version installée, l'exe du launcher fait tourner le script (voir --build-covers en haut du fichier)
+  const args = app.isPackaged ? ['--build-covers'] : [path.join(__dirname, 'scripts', 'fetch-covers.js')];
+  coversJob = new Promise((resolve) => {
+    let done = 0;
+    let failed = 0;
+    let rest = '';
+    const child = spawn(process.execPath, [...args, '--out', COVERS_DIR], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    coversChild = child;
+    const onLine = (line) => {
+      const m = line.match(/^\[([\w]+)\] (.*)$/);
+      if (!m) return;
+      if (/^\d+ jaquettes/.test(m[2])) done++;
+      else if (m[2].startsWith('ERREUR')) { done++; failed++; }
+      send({ done, total: COVER_SYSTEMS, system: m[1], text: m[2] });
+    };
+    child.stdout.on('data', (chunk) => {
+      const lines = (rest + chunk).split(/\r?\n/);
+      rest = lines.pop();
+      lines.forEach(onLine);
+    });
+    child.stderr.on('data', (chunk) => console.warn('Jaquettes :', String(chunk).trim()));
+    child.on('error', (err) => resolve({ ok: false, error: err.message }));
+    child.on('close', (code) => {
+      if (rest) onLine(rest);
+      if (code === 0) return resolve({ ok: true, built: coverSystemsBuilt() });
+      const why = failed ? `${failed} console${failed > 1 ? 's' : ''} en erreur` : 'Téléchargement interrompu';
+      resolve({ ok: false, error: `${why} : relance pour réessayer, il reprend où il s'est arrêté.`, built: coverSystemsBuilt() });
+    });
+  }).finally(() => { coversJob = null; coversChild = null; });
+  return coversJob;
 });
 // « Ce n'est pas le bon jeu ? » : recherche dans la liste officielle de la console, puis choix
 ipcMain.handle('identity:search', (_e, { system, query }) => identifier.search(system, query));
@@ -726,5 +788,5 @@ if (!app.requestSingleInstanceLock()) {
     setTimeout(() => raConnect.syncAll(), 2000);
   });
 }
-app.on('before-quit', () => { store.flush(); identifier.flush(); });
+app.on('before-quit', () => { store.flush(); identifier.flush(); coversChild?.kill(); });
 app.on('window-all-closed', () => app.quit());

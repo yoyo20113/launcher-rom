@@ -75,4 +75,7 @@ contextBridge.exposeInMainWorld('api', {
   shopList: (url) => ipcRenderer.invoke('shop:list', url),
   shopInstall: (rom, system) => ipcRenderer.invoke('shop:install', { rom, system }),
   onShopProgress: (cb) => ipcRenderer.on('shop:progress', (_e, p) => cb(p)),
+  coversInfo: () => ipcRenderer.invoke('covers:info'),
+  buildCovers: () => ipcRenderer.invoke('covers:build'),
+  onCoversProgress: (cb) => ipcRenderer.on('covers:progress', (_e, p) => cb(p)),
 });
