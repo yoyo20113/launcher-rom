@@ -44,10 +44,12 @@ const write = (name, buf) => { const p = path.join(tmp, name); fs.writeFileSync(
       assert.equal(u.searchParams.get('i'), '5', 'console GBA');
       return reply([
         { ID: 1, Title: 'Autre jeu', Hashes: ['0'.repeat(32)] },
+        { ID: 77, Title: 'Pokémon FireRed Version', Hashes: ['1'.repeat(32)] },
         { ID: 515, Title: 'Pokemon Emeraude', Hashes: [md5(gba).toUpperCase()] },
       ]);
     }
     if (u.pathname.endsWith('API_GetGameInfoAndUserProgress.php')) {
+      if (u.searchParams.get('g') === '77') return reply({ ID: 77, Title: 'Pokémon FireRed Version', Achievements: {} });
       assert.equal(u.searchParams.get('g'), '515');
       return reply({
         ID: 515, Title: 'Pokemon Emeraude', ImageIcon: '/Images/000001.png',
@@ -92,6 +94,11 @@ const write = (name, buf) => { const p = path.join(tmp, name); fs.writeFileSync(
   const other = write('Pokemon Emeraude (Europe).gba', crypto.randomBytes(2048));
   const byTitle = await ra.forGame({ ...game, path: other, file: path.basename(other) });
   assert.equal(byTitle.by, 'title');
+
+  // Nom français d'une ROM modifiée : retrouvé par le titre anglais
+  const fr = await ra.forGame({ ...game, path: write('Pokémon Rouge Feu - ROM Hélio.gba', crypto.randomBytes(64)), file: 'Pokémon Rouge Feu - ROM Hélio.gba', name: 'Pokémon Rouge Feu' });
+  assert.equal(fr.by, 'title');
+  assert.equal(fr.id, 77);
 
   const none = await ra.forGame({ ...game, path: write('Inconnu.gba', crypto.randomBytes(64)), file: 'Inconnu.gba', name: 'Inconnu' });
   assert.equal(none.status, 'nogame');

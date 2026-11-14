@@ -223,6 +223,15 @@ const RA_NOTES = {
   nogame: ["Ce jeu n'a pas de succès sur RetroAchievements (ou sa version n'est pas reconnue)."],
 };
 
+const RA_SORTS = {
+  site: ['Ordre du jeu', null],
+  most: ['Les plus obtenus', (a, b) => b.awarded - a.awarded],
+  least: ['Les moins obtenus', (a, b) => a.awarded - b.awarded],
+  low: ['Le moins de points', (a, b) => a.points - b.points],
+  high: ['Le plus de points', (a, b) => b.points - a.points],
+};
+let raSort = 'site';
+
 function fillAchievements(box, r) {
   if (r.status !== 'ok') {
     const [text, action] = RA_NOTES[r.status] || [`Succès indisponibles : ${r.error}`];
@@ -239,10 +248,13 @@ function fillAchievements(box, r) {
         el('div', { class: 'gp-progress' }, el('div', { style: `width:${pct}%` }))),
       el('a', { href: r.url, target: '_blank', rel: 'noreferrer', class: 'ra-link' }, 'Voir sur RetroAchievements')),
     r.by === 'title' ? el('div', { class: 'ra-note' }, "Jeu retrouvé d'après son nom : si ta ROM est une autre version, certains succès peuvent ne pas s'appliquer.") : null,
-    el('div', { class: 'ra-list' }, r.achievements.map((a) => el('div', { class: `ra-item${a.earned ? ' earned' : ''}`, title: a.earned ? `Débloqué le ${a.earned}` : 'Pas encore débloqué' },
+    el('label', { class: 'ra-sort' }, 'Trier par ',
+      el('select', { onchange: (e) => { raSort = e.target.value; fillAchievements(box, r); } },
+        ...Object.entries(RA_SORTS).map(([k, [label]]) => el('option', { value: k, selected: k === raSort }, label)))),
+    el('div', { class: 'ra-list' }, [...r.achievements].sort(RA_SORTS[raSort][1] || (() => 0)).map((a) => el('div', { class: `ra-item${a.earned ? ' earned' : ''}`, title: a.earned ? `Débloqué le ${a.earned}` : 'Pas encore débloqué' },
       el('img', { src: a.badge, alt: '', loading: 'lazy' }),
       el('div', { class: 'txt' }, el('strong', {}, a.title), el('span', {}, a.description)),
-      el('span', { class: 'pts' }, `${a.points} pts`)))),
+      el('span', { class: 'pts' }, `${a.points} pts`, a.awarded ? el('small', {}, `${a.awarded.toLocaleString('fr-FR')} joueurs`) : null)))),
   ].filter(Boolean));
 }
 
