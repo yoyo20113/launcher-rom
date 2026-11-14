@@ -405,6 +405,11 @@ input:focus, select:focus { border-color: var(--accent); }
 kbd { background: var(--bg-3); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 1px 7px; font: 12px/1.6 inherit; color: var(--text); min-width: 22px; text-align: center; }
 @media (max-width: 640px) { .help-body { grid-template-columns: 1fr; } }
 
+/* Shop */
+.empty-shop { text-align: center; padding: 56px 16px; color: var(--muted); }
+.empty-shop .big { font-size: 48px; margin-bottom: 8px; }
+.empty-shop h2 { color: var(--text); margin: 0 0 6px; }
+
 /* Favoris */
 .card .fav-star { position: absolute; top: 6px; right: 6px; font-size: 16px; line-height: 1; filter: drop-shadow(0 1px 3px rgba(0,0,0,.8)); pointer-events: none; }
 
