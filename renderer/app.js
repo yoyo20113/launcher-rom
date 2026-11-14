@@ -1808,6 +1808,161 @@ function pollGamepad(t) {
   requestAnimationFrame(pollGamepad);
 }
 
+// ---------- Shop : ROMs d'un serveur ----------
+const shop = {
+  roms: [],
+  status: new Map(), // id -> { phase: 'queued'|'download'|'done'|'error', pct?, error? }
+  chosen: new Map(), // id -> console choisie à la main (quand le serveur ne permet pas de la deviner)
+  search: '',
+  system: 'all',
+  loading: false,
+};
+const SHOP_LIMIT = 400;
+
+function fmtSize(n) {
+  if (!Number.isFinite(n)) return '';
+  const u = ['o', 'Ko', 'Mo', 'Go'];
+  let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return `${n >= 10 || i === 0 ? Math.round(n) : n.toFixed(1)} ${u[i]}`;
+}
+
+/** Fichiers déjà dans la bibliothèque (même nom de fichier) */
+function shopOwned() {
+  return new Set((state.rawGames || []).map((g) => g.file.toLowerCase()));
+}
+
+async function shopLoad(e) {
+  e?.preventDefault();
+  const url = $('#shop-url').value.trim();
+  if (!url || shop.loading) return;
+  shop.loading = true;
+  $('#shop-load').disabled = true;
+  $('#shop-load').textContent = 'Lecture du serveur…';
+  try {
+    const r = await api.shopList(url);
+    if (!r.ok) {
+      toast(r.error, 'error');
+      return;
+    }
+    state.config.shopUrl = url;
+    shop.roms = r.roms;
+    shop.status.clear();
+    shop.chosen.clear();
+    shop.system = 'all';
+    if (!r.roms.length) toast('Aucune ROM trouvée à cette adresse.', 'error');
+    else if (r.truncated) toast('Serveur très gros : seule une partie des dossiers a été parcourue.', 'info', 7000);
+    renderShopTools();
+    renderShop();
+  } finally {
+    shop.loading = false;
+    $('#shop-load').disabled = false;
+    $('#shop-load').textContent = 'Afficher les ROMs';
+  }
+}
+
+function renderShopTools() {
+  $('#shop-tools').classList.toggle('hidden', !shop.roms.length);
+  const counts = new Map();
+  for (const r of shop.roms) counts.set(r.system || '?', (counts.get(r.system || '?') || 0) + 1);
+  const sel = $('#shop-system');
+  sel.replaceChildren(
+    el('option', { value: 'all' }, `Toutes les consoles (${shop.roms.length})`),
+    ...state.systems.filter((s) => counts.has(s.id)).map((s) => el('option', { value: s.id }, `${s.name} (${counts.get(s.id)})`)),
+  );
+  if (counts.has('?')) sel.append(el('option', { value: '?' }, `Console inconnue (${counts.get('?')})`));
+  sel.value = shop.system;
+}
+
+function renderShop() {
+  const list = $('#shop-list');
+  if (!shop.roms.length) return;
+  const owned = shopOwned();
+  const q = shop.search.toLowerCase();
+  const rows = shop.roms.filter((r) => (shop.system === 'all' || (r.system || '?') === shop.system)
+    && (!q || r.name.toLowerCase().includes(q) || r.file.toLowerCase().includes(q)));
+  $('#shop-count').textContent = `${rows.length} ROM${rows.length > 1 ? 's' : ''}`;
+  if (!rows.length) {
+    list.replaceChildren(el('p', { class: 'hint shop-none' }, 'Aucune ROM ne correspond.'));
+    return;
+  }
+  list.replaceChildren(...rows.slice(0, SHOP_LIMIT).map((r) => shopRow(r, owned)));
+  if (rows.length > SHOP_LIMIT) list.append(el('p', { class: 'hint shop-none' }, `… et ${rows.length - SHOP_LIMIT} autres : affine la recherche.`));
+}
+
+function shopRow(rom, owned) {
+  const st = shop.status.get(rom.id);
+  const system = shop.chosen.get(rom.id) || rom.system;
+  const sys = state.sysById[system];
+  const have = owned.has(rom.file.toLowerCase()) || st?.phase === 'done';
+
+  let consoleCell;
+  if (rom.system) {
+    consoleCell = el('span', { class: 'shop-sys', style: `--c:${sys.color}` }, sys.name);
+  } else {
+    // Le serveur ne dit pas la console (.zip à la racine...) : on la demande
+    consoleCell = el('select', { class: 'shop-pick', title: 'Console de ce jeu', onchange: (e) => { shop.chosen.set(rom.id, e.target.value); renderShop(); } },
+      el('option', { value: '' }, 'Console ?'),
+      ...state.systems.filter((s) => s.ext.concat(s.shared).includes(rom.file.slice(rom.file.lastIndexOf('.')).toLowerCase()))
+        .map((s) => el('option', { value: s.id, selected: s.id === system }, s.name)));
+  }
+
+  let action;
+  if (have) action = el('span', { class: 'shop-done' }, '✓ Dans tes jeux');
+  else if (st?.phase === 'queued') action = el('span', { class: 'shop-wait' }, 'En attente…');
+  else if (st?.phase === 'download') {
+    action = el('div', { class: 'shop-progress', title: st.total ? `${fmtSize(st.done)} / ${fmtSize(st.total)}` : '' },
+      el('div', { class: 'bar', style: `width:${st.pct ?? 0}%` }),
+      el('span', {}, st.pct != null ? `${st.pct} %` : fmtSize(st.done)));
+  } else {
+    action = el('button', {
+      class: `btn small ${st?.phase === 'error' ? 'danger' : 'primary'}`,
+      disabled: !system,
+      title: !system ? 'Choisis d\'abord la console' : st?.error || '',
+      onclick: () => shopInstall(rom),
+    }, st?.phase === 'error' ? 'Réessayer' : 'Installer');
+  }
+
+  return el('div', { class: 'shop-row', 'data-id': rom.id },
+    el('div', { class: 'shop-name' },
+      el('strong', {}, rom.name),
+      el('small', {}, rom.dir ? `${rom.dir}/${rom.file}` : rom.file)),
+    consoleCell,
+    el('span', { class: 'shop-size' }, fmtSize(rom.size)),
+    el('div', { class: 'shop-action' }, action));
+}
+
+async function shopInstall(rom) {
+  const system = shop.chosen.get(rom.id) || rom.system;
+  shop.status.set(rom.id, { phase: 'queued' });
+  renderShop();
+  const r = await api.shopInstall(rom, system);
+  if (!r.ok) {
+    shop.status.set(rom.id, { phase: 'error', error: r.error });
+    toast(`${rom.name} : ${r.error}`, 'error');
+  } else {
+    shop.status.set(rom.id, { phase: 'done' });
+    if (r.config) state.config = r.config;
+    toast(r.skipped ? `${rom.name} était déjà dans ce dossier.` : `${rom.name} est installé dans tes jeux.`, 'ok');
+    await rescan(true);
+  }
+  renderShop();
+}
+
+api.onShopProgress((p) => {
+  const cur = shop.status.get(p.id);
+  if (cur?.phase === 'done' || cur?.phase === 'error') return;
+  shop.status.set(p.id, p);
+  // Mise à jour de la ligne seule (pas de tout le tableau à chaque morceau reçu)
+  const row = [...document.querySelectorAll('#shop-list .shop-row')].find((n) => n.dataset.id === p.id);
+  const rom = shop.roms.find((r) => r.id === p.id);
+  if (row && rom) row.replaceWith(shopRow(rom, shopOwned()));
+});
+
+$('#shop-form').onsubmit = shopLoad;
+$('#shop-search').oninput = (e) => { shop.search = e.target.value; renderShop(); };
+$('#shop-system').onchange = (e) => { shop.system = e.target.value; renderShop(); };
+
 // ---------- Événements ----------
 function endSettings() {
   showView(state.view);
@@ -1873,6 +2028,7 @@ $('#btn-add-emu').onclick = async () => {
   state.sysById = Object.fromEntries(init.systems.map((s) => [s.id, s]));
   state.catalog = await api.catalog();
   $('#config-path').textContent = `Configuration enregistrée dans : ${init.configPath}`;
+  $('#shop-url').value = state.config.shopUrl || '';
   await rescan(true);
   // Nouvelles versions des émulateurs : vérifié en arrière-plan, sans bloquer le démarrage
   api.checkUpdates(false).then((u) => {

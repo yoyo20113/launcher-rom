@@ -58,11 +58,24 @@
     <!-- Shop -->
     <section id="view-shop" class="view hidden">
       <header class="toolbar"><h1>Shop</h1></header>
-      <div class="panel">
+      <form class="panel shop-connect" id="shop-form">
+        <label class="shop-label" for="shop-url">Lien de ton serveur de ROMs</label>
+        <div class="shop-url-row">
+          <input id="shop-url" type="text" placeholder="http://192.168.1.20:8080/roms/" spellcheck="false" autocomplete="off">
+          <button class="btn primary" id="shop-load" type="submit">Afficher les ROMs</button>
+        </div>
+        <p class="hint">Un dossier partagé en HTTP (nginx, Apache, Caddy, <code>python -m http.server</code>…) ou une liste JSON. Les sous-dossiers sont parcourus ; s'il faut un mot de passe : <code>http://utilisateur:motdepasse@adresse/</code></p>
+      </form>
+      <div class="shop-tools hidden" id="shop-tools">
+        <input id="shop-search" type="search" placeholder="Rechercher une ROM…">
+        <select id="shop-system"></select>
+        <span class="shop-count" id="shop-count"></span>
+      </div>
+      <div id="shop-list" class="shop-list">
         <div class="empty-shop">
           <div class="big">🛒</div>
-          <h2>Bientôt</h2>
-          <p class="hint">Cette page est vide pour l'instant.</p>
+          <h2>Colle le lien de ton serveur</h2>
+          <p class="hint">Toutes ses ROMs s'afficheront ici : clique sur « Installer » et le jeu arrive tout seul dans ta bibliothèque.</p>
         </div>
       </div>
     </section>

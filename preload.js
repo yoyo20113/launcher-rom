@@ -68,4 +68,7 @@ contextBridge.exposeInMainWorld('api', {
   pathForFile: (file) => webUtils.getPathForFile(file),
   newEmulator: () => ipcRenderer.invoke('emulators:new'),
   launch: (game, emulatorId, remember) => ipcRenderer.invoke('game:launch', { game, emulatorId, remember }),
+  shopList: (url) => ipcRenderer.invoke('shop:list', url),
+  shopInstall: (rom, system) => ipcRenderer.invoke('shop:install', { rom, system }),
+  onShopProgress: (cb) => ipcRenderer.on('shop:progress', (_e, p) => cb(p)),
 });
