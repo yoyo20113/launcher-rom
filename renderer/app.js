@@ -841,6 +841,62 @@ api.onGameExited(({ path: p, stats: s }) => {
   else if (state.view === 'library') renderContinue();
 });
 
+// ---------- Mods d'un jeu ----------
+// Patchs IPS / BPS / UPS : le launcher les applique à une copie de la ROM au lancement (lib/mods.js).
+const modsOpen = () => !$('#mods-modal').classList.contains('hidden');
+function closeMods() { $('#mods-modal').classList.add('hidden'); }
+$('#mods-modal').addEventListener('mousedown', (e) => { if (e.target.id === 'mods-modal') closeMods(); });
+
+function openMods(g) {
+  const box = el('div', { class: 'mods-list' });
+  const drop = el('div', { class: 'mods-drop' }, 'Glisse ici un patch (.ips, .bps, .ups), une archive (.zip, .7z, .rar) ou un dossier de mod');
+  let mods = [];
+
+  const draw = () => {
+    box.replaceChildren(...(mods.length ? mods.map((m) => el('div', { class: `mod${m.enabled ? ' on' : ''}${m.missing ? ' missing' : ''}` },
+      el('label', { class: 'mod-name' },
+        el('input', { type: 'checkbox', checked: m.enabled, onchange: async (e) => { update(await api.toggleMod(g, m.id, e.target.checked)); } }),
+        el('span', {}, m.name), el('span', { class: 'mod-kind', title: m.emulator ? `Installé dans ${m.emulator}` : '' }, m.kind === 'folder' ? 'DOSSIER' : m.kind.toUpperCase()),
+        m.missing ? el('span', { class: 'mod-kind bad' }, 'fichier perdu') : null),
+      el('button', { class: 'btn small', title: 'Retirer ce mod', onclick: async () => { update(await api.removeMod(g, m.id)); } }, 'Retirer')))
+      : [el('p', { class: 'ra-note' }, 'Aucun mod pour ce jeu.')]));
+  };
+  const update = (res) => {
+    if (res.error) toast(res.error, 'error', 8000);
+    mods = res.mods || mods;
+    draw();
+  };
+  const add = async (files, pick) => {
+    const res = await api.addMods(g, files, pick);
+    if (res.added) toast(`${res.added} mod${res.added > 1 ? 's' : ''} ajouté${res.added > 1 ? 's' : ''} : actif${res.added > 1 ? 's' : ''} au prochain lancement.`, 'ok');
+    update(res);
+  };
+
+  drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+  drop.addEventListener('drop', (e) => {
+    e.preventDefault();
+    drop.classList.remove('over');
+    const files = [...e.dataTransfer.files].map((f) => api.pathForFile(f)).filter(Boolean);
+    if (files.length) add(files);
+  });
+
+  $('#mods-modal').replaceChildren(el('div', { class: 'cheats-win mods-win', role: 'dialog', 'aria-label': 'Mods' },
+    el('header', { class: 'win-head' },
+      el('div', {}, el('h1', {}, `Mods · ${g.name}`), el('div', { class: 'cheat-src' }, 'Patchs IPS / BPS / UPS · dossiers romfs / exefs / cheats (Switch, 3DS)')),
+      el('button', { class: 'btn', onclick: closeMods }, '✕ Fermer')),
+    el('div', { class: 'mods-body' },
+      el('div', { class: 'mods-actions' },
+        el('button', { class: 'btn primary', onclick: () => add() }, '＋ Ajouter un mod…'),
+        el('button', { class: 'btn', onclick: () => add(null, 'folder') }, '📁 Ajouter un dossier…')),
+      drop,
+      el('p', { class: 'hint' }, "Patchs (jeux sur cartouche, DS, GBA…) : appliqués à une copie de la ROM à chaque lancement, ta ROM d'origine n'est jamais modifiée. Le jeu modifié a ses propres sauvegardes, et le patch doit correspondre à la bonne version de la ROM. Dossiers de mod (Switch : Ryujinx, Yuzu et forks ; 3DS : Azahar / Citra) : cocher copie le mod dans le dossier de l'émulateur, décocher le retire. Relance l'émulateur s'il tourne déjà."),
+      box)));
+  $('#mods-modal').classList.remove('hidden');
+  draw();
+  api.listMods(g.path).then(update);
+}
+
 // ---------- Menu clic droit d'un jeu ----------
 const hideCtx = () => $('#ctx').classList.add('hidden');
 
@@ -859,6 +915,7 @@ function showCtx(game, x, y) {
       ? item(`➖ Retirer de « ${n} »`, () => saveMeta(api.toggleInCollection(game.path, n, false)))
       : item(`📚 Ajouter à « ${n} »`, () => saveMeta(api.toggleInCollection(game.path, n, true)))),
     item('📚 Nouvelle collection avec ce jeu…', () => newCollection(game)),
+    item('🧩 Mods…', () => openMods(game)),
     item('💾 Ouvrir le dossier de sauvegarde', () => openSaveFolder(game)),
     game.system === 'wiiu' ? item('🎨 Ouvrir les packs graphiques', () => openGameEmulator(game, undefined, true)) : null,
     ov.name || ov.cover ? el('hr') : null,
@@ -876,7 +933,7 @@ window.addEventListener('blur', hideCtx);
 $('#grid').addEventListener('scroll', hideCtx);
 $('#view-game').addEventListener('scroll', hideCtx, { passive: true });
 // Bouton « précédent » de la souris : retour à la bibliothèque
-window.addEventListener('mouseup', (e) => { if (e.button === 3 && state.view === 'game' && !inSettings() && !cheatsOpen()) { e.preventDefault(); closeGame(); } });
+window.addEventListener('mouseup', (e) => { if (e.button === 3 && state.view === 'game' && !inSettings() && !cheatsOpen() && !modsOpen()) { e.preventDefault(); closeGame(); } });
 
 function askName(current, title = 'Modifier le nom') {
   return new Promise((resolve) => {
@@ -1687,13 +1744,14 @@ document.addEventListener('keydown', (e) => {
     if (!$('#ctx').classList.contains('hidden')) return hideCtx();
     if (helpOpen()) return closeHelp();
     if (cheatsOpen()) return closeCheats();
+    if (modsOpen()) return closeMods();
     if (!$('#rename-modal').classList.contains('hidden')) return $('#rename-cancel').click();
     if (!$('#modal').classList.contains('hidden')) return $('#modal-cancel').click();
     if (inSettings()) return endSettings();
     if (typing) { e.target.blur(); return; }
     if (state.view === 'game') return closeGame();
   }
-  if (cheatsOpen()) return;
+  if (cheatsOpen() || modsOpen()) return;
   if (helpOpen()) { if (e.key === '?') { e.preventDefault(); closeHelp(); } return; }
   if (e.key === '?' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && $('#modal').classList.contains('hidden') && $('#rename-modal').classList.contains('hidden')) { e.preventDefault(); return openHelp(); }
   if (!$('#ident-modal').classList.contains('hidden')) return; // fenêtre « Ce n'est pas le bon jeu ? » ouverte
@@ -1791,13 +1849,14 @@ function pollGamepad(t) {
       }
     } else pad.held = false, pad.nextRepeat = 0;
     if (pressed(0)) {
-      if (cheatsOpen()) { /* rien : A ne lance pas le jeu derrière la fenêtre des triches */ }
+      if (cheatsOpen() || modsOpen()) { /* rien : A ne lance pas le jeu derrière la fenêtre des triches / des mods */ }
       else if (!$('#modal').classList.contains('hidden')) $('#modal-choices button')?.click();
       else if (!inSettings() && state.view === 'library' && state.visible[state.selected]) launchGame(state.visible[state.selected]);
       else if (!inSettings() && state.view === 'game') launchGame(gameByPath(state.gamePath));
     }
     if (pressed(1)) {
       if (cheatsOpen()) closeCheats();
+      else if (modsOpen()) closeMods();
       else if (!$('#modal').classList.contains('hidden')) $('#modal-cancel').click();
       else if (!inSettings() && state.view === 'game') closeGame();
     }

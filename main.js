@@ -19,6 +19,8 @@ const { createRetroAchievements } = require('./lib/retroachievements');
 const { createRaConnect } = require('./lib/raconnect');
 const { createGameContent } = require('./lib/gamecontent');
 const cheatInstall = require('./lib/cheatinstall');
+const { createMods } = require('./lib/mods');
+const modFolders = require('./lib/modfolders');
 const { createCoverDb } = require('./lib/coverdb');
 const { createGameDb } = require('./lib/gamedb');
 const { createIdentifier } = require('./lib/identify');
@@ -38,6 +40,7 @@ const config = store.data; // objet vivant, partagé avec le registre
 const registry = createRegistry(store);
 const gameMeta = createGameMeta(store, path.join(app.getPath('userData'), 'covers'));
 const retro = createRetroAchievements({ store, cacheDir: path.join(app.getPath('userData'), 'cache') });
+const mods = createMods({ store, dir: path.join(app.getPath('userData'), 'mods') });
 const content = createGameContent({ store, cacheDir: path.join(app.getPath('userData'), 'cache') });
 // Identification des jeux (nom officiel d'après le contenu de la ROM), voir lib/identify.js
 const coverDb = createCoverDb();
@@ -457,6 +460,71 @@ ipcMain.handle('cheats:use', (_e, { game, emulatorId, cheat, on }) => {
   }
 });
 
+// Mods d'un jeu, voir lib/mods.js : patchs IPS / BPS / UPS (appliqués à une copie de la ROM au lancement)
+// et dossiers romfs / exefs / cheats (copiés chez l'émulateur Switch / 3DS quand on les active).
+function modEmulator(system) {
+  const pref = emuById(config.defaults[system]);
+  if (pref && modFolders.supports(pref)) return pref;
+  const emu = config.emulators.find((e) => e.systems.includes(system) && modFolders.supports(e));
+  if (!emu) throw new Error('Les mods en dossier ne marchent pas encore avec les émulateurs de cette console (Switch : Ryujinx, Yuzu et forks ; 3DS : Azahar / Citra).');
+  return emu;
+}
+const modsReply = (gamePath, error, extra = {}) => ({ ok: !error, error, mods: mods.list(gamePath), ...extra });
+const modCall = (fn) => async (_e, arg) => {
+  try {
+    return modsReply(arg.gamePath, '', await fn(arg));
+  } catch (err) {
+    return modsReply(arg?.gamePath, err.message);
+  }
+};
+/** Active (installe chez l'émulateur) ou désactive un mod en dossier. */
+function setFolderMod({ gamePath, system }, m, enabled) {
+  if (!enabled) {
+    modFolders.uninstall(m.installed);
+    return mods.setInstalled(gamePath, m.id, null);
+  }
+  if (m.installed) return;
+  mods.setInstalled(gamePath, m.id, modFolders.install(modEmulator(system), gamePath, m.name, m.file));
+}
+ipcMain.handle('mods:list', modCall(() => ({})));
+ipcMain.handle('mods:add', async (_e, { gamePath, system, files, pick }) => {
+  let picked = files;
+  if (!picked?.length) {
+    const r = await dialog.showOpenDialog(win, pick === 'folder'
+      ? { title: 'Choisir le dossier du mod', properties: ['openDirectory'] }
+      : { title: 'Choisir un mod', properties: ['openFile', 'multiSelections'],
+        filters: [{ name: 'Patchs et archives (IPS, BPS, UPS, ZIP, 7Z, RAR)', extensions: ['ips', 'bps', 'ups', 'zip', '7z', 'rar'] }, { name: 'Tous les fichiers', extensions: ['*'] }] });
+    if (r.canceled) return modsReply(gamePath, '', { added: 0 });
+    picked = r.filePaths;
+  }
+  const errors = [];
+  let added = 0;
+  for (const f of picked) {
+    try {
+      const isFolder = fs.statSync(f).isDirectory();
+      if (isFolder || /\.(zip|7z|rar)$/i.test(f)) {
+        const before = new Set(mods.list(gamePath).map((m) => m.id));
+        if (await mods.addFolder(gamePath, f, installer.extract) === 'folder') {
+          const m = mods.list(gamePath).find((x) => !before.has(x.id));
+          try { setFolderMod({ gamePath, system }, mods.get(gamePath, m.id), true); } catch (err) { errors.push(`« ${m.name} » ajouté mais pas activé : ${err.message}`); }
+        }
+      } else mods.add(gamePath, f);
+      added++;
+    } catch (err) { errors.push(err.message); }
+  }
+  return modsReply(gamePath, errors.join('\n'), { added });
+});
+ipcMain.handle('mods:toggle', modCall((a) => {
+  const m = mods.get(a.gamePath, a.id);
+  if (m?.kind === 'folder') setFolderMod(a, m, !!a.enabled);
+  else mods.setEnabled(a.gamePath, a.id, a.enabled);
+}));
+ipcMain.handle('mods:remove', modCall((a) => {
+  const m = mods.get(a.gamePath, a.id);
+  if (m?.installed) modFolders.uninstall(m.installed);
+  mods.remove(a.gamePath, a.id);
+}));
+
 // Dossier de sauvegarde du jeu, dans l'émulateur qui le lance (lecture seule : rien n'est modifié)
 ipcMain.handle('game:openSaveFolder', async (_e, { game, emulatorId }) => {
   const r = registry.resolveForLaunch(game.system, emulatorId, false);
@@ -623,7 +691,13 @@ ipcMain.handle('game:launch', async (_e, { game, emulatorId, remember }) => {
   if (r.choose) return { ok: false, choose: r.choose, systemName: r.systemName };
   raConnect.sync(r.emulator); // compte RetroAchievements (émulateur ouvert pour la première fois depuis, etc.)
   try {
-    await launch(r.emulator, game.path, (ms) => {
+    let rom;
+    try {
+      rom = mods.resolve(game.path); // ROM d'origine, ou sa copie moddée
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+    await launch(r.emulator, rom, (ms) => {
       registry.addPlaytime(game.path, ms);
       if (win && !win.isDestroyed()) win.webContents.send('game:exited', { path: game.path, stats: config.stats[game.path] });
     });
