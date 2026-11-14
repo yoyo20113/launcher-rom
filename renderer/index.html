@@ -122,7 +122,7 @@
           <div class="panel">
             <div class="panel-head"><h2>RetroAchievements</h2></div>
             <p class="hint">
-              Affiche les succès d'un jeu dans sa page. Les succès se débloquent dans l'émulateur (à connecter à ton compte dans ses propres réglages).
+              Affiche les succès d'un jeu dans sa page. Les succès se débloquent dans l'émulateur (connecte-les plus bas).
               Compte gratuit sur retroachievements.org ; ta clé API est dans <em>Réglages → Clés</em> sur le site. Elle reste sur ton ordinateur.
             </p>
             <div class="ra-form">
@@ -131,6 +131,24 @@
               <button class="btn primary" id="ra-save">Enregistrer</button>
               <span id="ra-msg" class="status"></span>
             </div>
+
+            <h3 class="ra-sub">Connecter les émulateurs</h3>
+            <p class="hint">
+              Connecte ton compte une fois ici : il est connecté dans tous tes émulateurs compatibles (RetroArch, DuckStation, PCSX2,
+              Dolphin, PPSSPP, Flycast), et dans ceux que tu ajoutes ensuite. Ton mot de passe sert seulement à obtenir un jeton de
+              connexion auprès de RetroAchievements : il n'est jamais enregistré.
+            </p>
+            <div class="ra-form" id="ra-connect-form">
+              <input id="ra-c-user" type="text" placeholder="Pseudo" autocomplete="off" spellcheck="false" />
+              <input id="ra-c-pass" type="password" placeholder="Mot de passe" autocomplete="off" spellcheck="false" />
+              <button class="btn primary" id="ra-connect">Connecter</button>
+              <span id="ra-c-msg" class="status"></span>
+            </div>
+            <div class="ra-form hidden" id="ra-connected">
+              <span id="ra-c-who"></span>
+              <button class="btn" id="ra-disconnect">Déconnecter</button>
+            </div>
+            <ul id="ra-emus" class="ra-emus"></ul>
           </div>
 
           <div class="panel">

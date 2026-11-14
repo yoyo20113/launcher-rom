@@ -850,6 +850,7 @@ async function installOne(id) {
     state.config = res.config;
     installs.updates[id] = { latest: { version: res.version }, upToDate: true };
     toast(`${entry.name} ${res.version} installé${res.added.length ? ` : ${res.added.map((e) => e.name).join(', ')}` : ' (mis à jour)'}`, 'ok', 6000);
+    raToast(res.ra);
     renderEmulators();
   } else {
     toast(`${entry.name} : ${res.error}`, 'error');
@@ -877,7 +878,58 @@ async function renderRetro() {
   $('#ra-user').value = s.user;
   $('#ra-key').value = '';
   $('#ra-key').placeholder = s.hasKey ? '•••••• (enregistrée, laisse vide pour la garder)' : 'Clé API';
+  renderRaConnect(await api.raConnectStatus());
 }
+
+// ---------- Compte RetroAchievements des émulateurs ----------
+const RA_EMU_STATUS = {
+  connected: ['ok', '✓ connecté'],
+  already: ['ok', '✓ connecté'],
+  noconfig: ['', 'sera connecté après sa 1re ouverture'],
+  running: ['warn', 'ouvert : sera connecté une fois fermé'],
+  error: ['ko', '✗ erreur'],
+};
+
+function renderRaConnect(s) {
+  $('#ra-connect-form').classList.toggle('hidden', s.connected);
+  $('#ra-connected').classList.toggle('hidden', !s.connected);
+  $('#ra-c-who').textContent = s.connected ? `Connecté en tant que ${s.user}` : '';
+  if (!s.connected && !$('#ra-c-user').value) $('#ra-c-user').value = s.user || $('#ra-user').value;
+  $('#ra-emus').replaceChildren(...(s.connected ? s.emulators || [] : []).map((e) => {
+    const [cls, label] = RA_EMU_STATUS[e.status] || ['', e.status];
+    return el('li', { title: e.error || '' }, el('strong', {}, e.name), el('span', { class: `status ${cls}` }, label));
+  }));
+}
+
+/** Après l'ajout ou l'installation d'émulateurs : dit lesquels viennent d'être connectés au compte. */
+function raToast(list) {
+  const done = (list || []).filter((e) => e.status === 'connected').map((e) => e.name);
+  if (done.length) toast(`Compte RetroAchievements connecté dans : ${done.join(', ')}`, 'ok', 6000);
+}
+
+$('#ra-connect').onclick = async () => {
+  const msg = $('#ra-c-msg');
+  const pass = $('#ra-c-pass');
+  msg.className = 'status';
+  msg.textContent = 'Connexion…';
+  const r = await api.raConnect($('#ra-c-user').value, pass.value);
+  pass.value = ''; // le mot de passe ne reste pas dans la page
+  if (!r.ok) {
+    msg.className = 'status ko';
+    msg.textContent = `✗ ${r.error}`;
+    return;
+  }
+  msg.textContent = '';
+  renderRaConnect({ connected: true, user: r.user, emulators: r.emulators });
+  const n = r.emulators.filter((e) => ['connected', 'already'].includes(e.status)).length;
+  toast(`RetroAchievements : ${r.user} connecté dans ${n} émulateur${n > 1 ? 's' : ''}.`, 'ok', 6000);
+};
+$('#ra-c-pass').onkeydown = (e) => { if (e.key === 'Enter') $('#ra-connect').click(); };
+$('#ra-disconnect').onclick = async () => {
+  await api.raDisconnect();
+  renderRaConnect(await api.raConnectStatus());
+  toast('Compte retiré du launcher. Les émulateurs restent connectés : déconnecte-les dans leurs réglages si besoin.', 'info', 8000);
+};
 
 $('#ra-save').onclick = async () => {
   const msg = $('#ra-msg');
@@ -1150,8 +1202,9 @@ $('#btn-add-folder').onclick = async () => {
 $('#btn-detect').onclick = async () => {
   const p = await api.pickFolder('Choisir le dossier qui contient tes émulateurs');
   if (!p) return;
-  const { added, merged, config } = await api.detectEmulators(p);
+  const { added, merged, ra, config } = await api.detectEmulators(p);
   state.config = config;
+  raToast(ra);
   if (added.length) state.tab = added[0].id;
   else if (merged.length) state.tab = merged[0].intoId;
   const toImport = merged.find((m) => m.fromDir);
