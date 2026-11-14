@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld('api', {
   clearGameCover: (gamePath) => ipcRenderer.invoke('game:clearCover', gamePath),
   gameInfo: (gamePath) => ipcRenderer.invoke('game:info', gamePath),
   revealGame: (gamePath) => ipcRenderer.invoke('game:reveal', gamePath),
+  openSaveFolder: (game, emulatorId) => ipcRenderer.invoke('game:openSaveFolder', { game, emulatorId }),
   onGameExited: (cb) => ipcRenderer.on('game:exited', (_e, p) => cb(p)),
   openGameEmulator: (game, emulatorId, graphicPacks) => ipcRenderer.invoke('game:openEmulator', { game, emulatorId, graphicPacks }),
   scan: () => ipcRenderer.invoke('library:scan'),

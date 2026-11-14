@@ -11,6 +11,7 @@ const decrypt3ds = require('./lib/decrypt3ds');
 const extras = require('./lib/extras');
 const userdata = require('./lib/userdata');
 const saves = require('./lib/saves');
+const savefolder = require('./lib/savefolder');
 const { createGameMeta } = require('./lib/gamemeta');
 const gamelists = require('./lib/gamelists');
 const { createRetroAchievements } = require('./lib/retroachievements');
@@ -280,6 +281,22 @@ ipcMain.handle('game:info', (_e, gamePath) => {
   }
 });
 ipcMain.handle('game:reveal', (_e, gamePath) => shell.showItemInFolder(gamePath));
+
+// Dossier de sauvegarde du jeu, dans l'émulateur qui le lance (lecture seule : rien n'est modifié)
+ipcMain.handle('game:openSaveFolder', async (_e, { game, emulatorId }) => {
+  const r = registry.resolveForLaunch(game.system, emulatorId, false);
+  if (r.error) return { ok: false, error: r.error };
+  if (r.choose) return { ok: false, choose: r.choose, systemName: r.systemName };
+  const emu = r.emulator;
+  const s = savefolder.findSave(emu, game.path);
+  if (s.error) return { ok: false, error: s.error, emulator: emu.name };
+  if (s.file) shell.showItemInFolder(s.path);
+  else {
+    const err = await shell.openPath(s.path);
+    if (err) return { ok: false, error: err, emulator: emu.name };
+  }
+  return { ok: true, emulator: emu.name, ...s };
+});
 
 // Réglages dans l'émulateur : ajoute le jeu à la liste de l'émulateur qui le lancerait, puis l'ouvre.
 // `graphicPacks` (Cemu) : renvoie aussi le dossier des packs graphiques.

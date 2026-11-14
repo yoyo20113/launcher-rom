@@ -579,6 +579,127 @@ test(async () => {
   });
 }
 
+// --- Dossier de sauvegarde d'un jeu ---
+{
+  const sf = require('../lib/savefolder');
+  const crypto = require('crypto');
+  const env = { APPDATA: process.env.APPDATA, LOCALAPPDATA: process.env.LOCALAPPDATA, USERPROFILE: process.env.USERPROFILE, HOME: process.env.HOME };
+  const home = path.join(tmp, 'home-saves');
+  Object.assign(process.env, { APPDATA: path.join(home, 'Roaming'), LOCALAPPDATA: path.join(home, 'Local'), USERPROFILE: home, HOME: home });
+  const S = (...a) => path.join(tmp, 'sv', ...a);
+  const put = (f, data = 'x') => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, data); return f; };
+  const emu = (dir, exe, extra = {}) => ({ name: exe, exe: put(S(dir, exe)), ...extra });
+
+  // Cemu (portable) : mlc01/usr/save/<titre>/user ; jeu en dossier (meta.xml) et .wua (noms en fin d'archive)
+  const cemu = emu('cemu', 'Cemu.exe');
+  put(S('cemu', 'portable', 'settings.xml'), '<content><mlc_path></mlc_path></content>');
+  const rpx = put(S('roms', 'BOTW', 'code', 'U-King.rpx'));
+  put(S('roms', 'BOTW', 'meta', 'meta.xml'), '<menu><title_id type="hexBinary" length="8">00050000101C9500</title_id></menu>');
+  const botwSave = S('cemu', 'portable', 'mlc01', 'usr', 'save', '00050000', '101c9500', 'user');
+  fs.mkdirSync(path.join(botwSave, '80000001'), { recursive: true });
+  assert.deepEqual(sf.findSave(cemu, rpx), { path: botwSave, file: false, exact: true });
+  const wua = put(S('roms', 'TP HD.wua'), Buffer.concat([Buffer.alloc(5000), Buffer.from('0005000e1019e600_v81\0' + '000500001019e600_v81\0')]));
+  assert.equal(sf.wiiuTitleId(wua), '000500001019e600', 'le jeu, pas sa mise à jour');
+  const tp = sf.findSave(cemu, wua);
+  assert.deepEqual([tp.exact, tp.reason, tp.path], [false, 'nosave', S('cemu', 'portable', 'mlc01', 'usr', 'save', '00050000')], 'pas encore de sauvegarde : dossier le plus proche');
+
+  // RetroArch : saves/<cœur>/<rom>.srm (« :\saves » = dossier de RetroArch)
+  const raArgs = '-L "{emudir}\\cores\\mgba_libretro.dll" -f "{rom}"';
+  const ra = emu('ra', 'retroarch.exe', { args: raArgs });
+  put(S('ra', 'retroarch.cfg'), 'savefile_directory = ":\\saves"\nsort_savefiles_enable = "true"\n');
+  put(S('ra', 'info', 'mgba_libretro.info'), 'corename = "mGBA"\n');
+  const leaf = put(S('roms', 'Pokémon Vert Feuille.gba'));
+  const srm = put(S('ra', 'saves', 'mGBA', 'Pokémon Vert Feuille.srm'));
+  assert.deepEqual(sf.findSave(ra, leaf), { path: srm, file: true, exact: true });
+  const rouge = put(S('roms', 'Pokémon Rouge Feu.gba'));
+  assert.deepEqual(sf.findSave(ra, rouge), { path: S('ra', 'saves', 'mGBA'), file: false, exact: false, reason: 'nosave' });
+
+  // melonDS et émulateur inconnu : .sav à côté de la ROM
+  const nds = put(S('roms', 'Platine.nds'));
+  const melon = emu('melon', 'melonDS.exe');
+  assert.deepEqual([sf.findSave(melon, nds).path, sf.findSave(melon, nds).reason], [S('roms'), 'nosave']);
+  const sav = put(S('roms', 'Platine.sav'));
+  assert.deepEqual(sf.findSave(melon, nds), { path: sav, file: true, exact: true });
+  assert.deepEqual(sf.findSave(emu('mgba', 'mgba.exe'), nds), { path: sav, file: true, exact: true });
+  assert.match(sf.findSave(emu('mgba', 'mgba.exe'), leaf).error, /ne sais pas/);
+
+  // Yuzu et forks (portable) : identifiant dans le nom, dans le ticket d'un .nsp, ou dans l'en-tête NCA (prod.keys)
+  const suyu = emu('suyu', 'suyu.exe');
+  put(S('suyu', 'user', 'config', 'qt-config.ini'), '[Data%20Storage]\n');
+  const users = S('suyu', 'user', 'nand', 'user', 'save', '0000000000000000', '6B1780ACE5A42A59A2729883815FC137');
+  fs.mkdirSync(path.join(users, '0100B3F000BE2000'), { recursive: true });
+  const pokken = put(S('roms', 'Pokken [0100b3f000be2000][v0].nsp'));
+  assert.deepEqual(sf.findSave(suyu, pokken), { path: path.join(users, '0100B3F000BE2000'), file: false, exact: true });
+  const pfs0 = (files) => { // en-tête PFS0 : [{ name, data }]
+    const names = Buffer.from(files.map((f) => f.name + '\0').join(''), 'latin1');
+    const strs = Buffer.concat([names, Buffer.alloc((16 - (names.length % 16)) % 16)]);
+    const h = Buffer.alloc(16 + files.length * 0x18);
+    h.write('PFS0', 0, 'latin1'); h.writeUInt32LE(files.length, 4); h.writeUInt32LE(strs.length, 8);
+    let off = 0, no = 0;
+    files.forEach((f, i) => { h.writeBigUInt64LE(BigInt(off), 16 + i * 0x18); h.writeBigUInt64LE(BigInt(f.data.length), 24 + i * 0x18); h.writeUInt32LE(no, 32 + i * 0x18); off += f.data.length; no += f.name.length + 1; });
+    return Buffer.concat([h, strs, ...files.map((f) => f.data)]);
+  };
+  assert.deepEqual(sf.switchTitleIds(put(S('roms', 'ticket.nsp'), pfs0([{ name: '01006a800016e0000000000000000005.tik', data: Buffer.alloc(0x40) }]))), ['01006A800016E000']);
+  const key = crypto.randomBytes(32);
+  put(S('suyu', 'user', 'keys', 'prod.keys'), `header_key_source = ${'00'.repeat(32)}\nheader_key = ${key.toString('hex')}\n`);
+  const plain = Buffer.alloc(0x200); plain.write('NCA3', 0, 'latin1'); plain.writeBigUInt64LE(0x01000b900d8b0800n, 0x10); // mise à jour du jeu
+  const iv = Buffer.alloc(16); iv.writeUInt32BE(1, 12);
+  const c = crypto.createCipheriv('aes-128-xts', key, iv);
+  const nca = Buffer.concat([crypto.randomBytes(0x200), c.update(plain), c.final(), Buffer.alloc(0x800)]);
+  const cadence = put(S('roms', 'Cadence of Hyrule.nsp'), pfs0([{ name: 'a1b2c3.nca', data: nca }]));
+  fs.mkdirSync(path.join(users, '01000B900D8B0000'), { recursive: true });
+  assert.deepEqual(sf.findSave(suyu, cadence), { path: path.join(users, '01000B900D8B0000'), file: false, exact: true }, 'NCA déchiffré, identifiant du jeu de base');
+  assert.deepEqual(sf.findSave(suyu, put(S('roms', 'Autre [0100aaaa00000000].nsp'))), { path: users, file: false, exact: false, reason: 'nosave' });
+
+  // Azahar (portable) : sdmc/…/title/00040000/<id>/data, identifiant dans l'en-tête NCSD
+  const aza = emu('aza', 'azahar.exe');
+  const ncsd = Buffer.alloc(0x200); ncsd.write('NCSD', 0x100, 'latin1'); ncsd.writeBigUInt64LE(0x0004000000055d00n, 0x108);
+  const x3ds = put(S('roms', 'Pokémon X.3ds'), ncsd);
+  const azaSave = S('aza', 'user', 'sdmc', 'Nintendo 3DS', '0'.repeat(32), '0'.repeat(32), 'title', '00040000', '00055d00', 'data');
+  fs.mkdirSync(azaSave, { recursive: true });
+  assert.deepEqual(sf.findSave(aza, x3ds), { path: azaSave, file: false, exact: true });
+
+  // Dolphin (portable) : Wii = Wii/title/00010000/<id en hex>/data ; GameCube = fichier .gci ou carte mémoire commune
+  const dol = emu('dol', 'Dolphin.exe');
+  put(S('dol', 'portable.txt'), '');
+  const wiiIso = Buffer.alloc(0x40); wiiIso.write('RSBE01', 0, 'latin1'); wiiIso.writeUInt32BE(0x5d1c9ea3, 0x18);
+  const wiiSave = S('dol', 'User', 'Wii', 'title', '00010000', '52534245', 'data');
+  fs.mkdirSync(wiiSave, { recursive: true });
+  assert.deepEqual(sf.findSave(dol, put(S('roms', 'Brawl.iso'), wiiIso)), { path: wiiSave, file: false, exact: true });
+  const gc = Buffer.alloc(0x40); gc.write('GALE01', 0, 'latin1');
+  const gcRom = put(S('roms', 'Melee.iso'), gc);
+  const raw = put(S('dol', 'User', 'GC', 'MemoryCardA.USA.raw'));
+  assert.deepEqual(sf.findSave(dol, gcRom), { path: raw, file: true, exact: false, reason: 'shared' });
+  const gci = put(S('dol', 'User', 'GC', 'USA', 'Card A', '01-GALE-SuperSmashBros0110290334.gci'));
+  assert.deepEqual(sf.findSave(dol, gcRom), { path: gci, file: true, exact: true });
+
+  // PCSX2 : carte mémoire commune ; DuckStation : carte par jeu, au nom du jeu
+  const ps2 = emu('ps2', 'pcsx2-qt.exe');
+  put(S('ps2', 'portable.ini'), '');
+  const mcd = put(S('ps2', 'memcards', 'Mcd001.ps2'));
+  assert.deepEqual(sf.findSave(ps2, put(S('roms', 'GT4.iso'))), { path: mcd, file: true, exact: false, reason: 'shared' });
+  const duck = emu('duck', 'duckstation-qt-x64-ReleaseLTCG.exe');
+  put(S('duck', 'portable.txt'), ''); put(S('duck', 'settings.ini'), '[Main]\n');
+  const card = put(S('duck', 'memcards', 'Crash Bandicoot_1.mcd'));
+  put(S('duck', 'memcards', 'shared_card_1.mcd'));
+  assert.deepEqual(sf.findSave(duck, put(S('roms', 'Crash Bandicoot (Europe).cue'))), { path: card, file: true, exact: true });
+  assert.deepEqual(sf.findSave(duck, put(S('roms', 'Spyro (Europe).cue'))).path, S('duck', 'memcards'));
+
+  // PPSSPP (portable) : SAVEDATA/<identifiant>…, identifiant lu dans UMD_DATA.BIN de l'ISO
+  const iso = Buffer.alloc(2048 * 24);
+  iso.write('\x01CD001', 16 * 2048, 'latin1');
+  iso[16 * 2048 + 156] = 34; iso.writeUInt32LE(20, 16 * 2048 + 158); iso.writeUInt32LE(2048, 16 * 2048 + 166);
+  const nm = Buffer.from('UMD_DATA.BIN;1', 'latin1');
+  iso[20 * 2048] = 33 + nm.length; iso.writeUInt32LE(21, 20 * 2048 + 2); iso.writeUInt32LE(64, 20 * 2048 + 10); iso[20 * 2048 + 32] = nm.length; nm.copy(iso, 20 * 2048 + 33);
+  iso.write('ULUS-10041|0000000000000001|0001|G', 21 * 2048, 'latin1');
+  const ppsspp = emu('ppsspp', 'PPSSPPWindows64.exe');
+  const pspSave = S('ppsspp', 'memstick', 'PSP', 'SAVEDATA', 'ULUS10041DATA00');
+  fs.mkdirSync(pspSave, { recursive: true });
+  assert.deepEqual(sf.findSave(ppsspp, put(S('roms', 'Crisis Core.iso'), iso)), { path: pspSave, file: false, exact: true });
+
+  for (const [k, v] of Object.entries(env)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+}
+
 // --- Vrai lancement avec cmd.exe comme "émulateur" ---
 (async () => {
   // Faux émulateur = node + petit script qui écrit l'argument reçu dans un fichier

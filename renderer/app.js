@@ -375,6 +375,7 @@ function showCtx(game, x, y) {
     item('✏ Modifier le nom', () => renameGame(game)),
     item("🖼 Modifier l'image", () => pickCover(game)),
     item("⚙ Modifier les paramètres dans l'émulateur", () => openGameEmulator(game)),
+    item('💾 Ouvrir le dossier de sauvegarde', () => openSaveFolder(game)),
     game.system === 'wiiu' ? item('🎨 Ouvrir les packs graphiques', () => openGameEmulator(game, undefined, true)) : null,
     ov.name || ov.cover ? el('hr') : null,
     ov.name ? item("↺ Rétablir le nom d'origine", async () => applyConfig(await api.setGameName(game.path, ''))) : null,
@@ -460,6 +461,24 @@ async function openGameEmulator(game, emulatorId, graphicPacks = false) {
   toast(`${r.emulator} ouvert (il n'a pas de liste de jeux : ses réglages s'appliquent à tous les jeux).`, 'ok', 8000);
 }
 const capital = (s) => (s ? s[0].toUpperCase() + s.slice(1) : '');
+
+/** Ouvre le dossier où l'émulateur du jeu range sa sauvegarde (ou l'endroit le plus proche) */
+async function openSaveFolder(game, emulatorId) {
+  const name = `« ${game.name} »`;
+  const r = await api.openSaveFolder(game, emulatorId);
+  if (r.choose) {
+    const choice = await chooseEmulator(r.systemName, r.choose);
+    return choice ? openSaveFolder(game, choice.id) : undefined;
+  }
+  if (!r.ok) return toast(r.error, 'error', 8000);
+  if (r.exact) return toast(`Sauvegarde de ${name} (${r.emulator}) ouverte.`, 'ok');
+  const why = {
+    nosave: `${name} n'a pas encore de sauvegarde dans ${r.emulator} : voici le dossier où elle sera créée.`,
+    shared: `${r.emulator} range les sauvegardes de tous les jeux sur une même carte mémoire : la voici.`,
+    unknown: `Jeu non identifié par ${r.emulator} : voici le dossier de toutes ses sauvegardes.`,
+  }[r.reason];
+  toast(why || `Dossier de sauvegarde de ${r.emulator} ouvert.`, 'info', 8000);
+}
 
 // ---------- Lancement ----------
 async function launchGame(game, emulatorId, remember) {
