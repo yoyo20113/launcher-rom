@@ -402,3 +402,48 @@ input:focus, select:focus { border-color: var(--accent); }
 .ra-sort select { background: var(--bg-3); border: 1px solid #2a2f3d; color: inherit; border-radius: 8px; padding: 5px 8px; margin-left: 6px; }
 .ra-item .pts { display: flex; flex-direction: column; align-items: flex-end; }
 .ra-item .pts small { font-size: 11px; opacity: .7; }
+
+/* ---- Page d'un jeu : contenu pour ce jeu (manuel, codes de triche) ---- */
+.gp-content { display: flex; flex-direction: column; gap: 10px; }
+.gp-doc-row { display: flex; flex-direction: column; gap: 4px; }
+.gp-doc {
+  display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px; text-align: left;
+  background: rgba(255,255,255,.03); border: 1px solid transparent; border-radius: 6px; color: var(--text); font: inherit; cursor: pointer;
+  transition: border-color .12s, background .12s;
+}
+button.gp-doc:hover, button.gp-doc:focus-visible { border-color: var(--accent); background: rgba(91,140,255,.08); outline: none; }
+.gp-doc.off { cursor: default; opacity: .75; }
+.gp-doc.busy { cursor: progress; opacity: .7; }
+.gp-doc .txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.gp-doc .txt strong { font-size: 14px; }
+.gp-doc .txt span { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.gp-doc .doc-thumb { width: 46px; height: 62px; object-fit: cover; border-radius: 3px; flex-shrink: 0; background: var(--bg-3); box-shadow: 0 2px 8px rgba(0,0,0,.4); }
+.gp-doc .doc-ico { width: 46px; height: 46px; flex-shrink: 0; display: grid; place-items: center; font-size: 22px; border-radius: 6px; background: var(--bg-3); }
+.gp-doc-actions { display: flex; gap: 14px; padding-left: 66px; }
+.link-btn { background: none; border: 0; padding: 0; color: var(--accent-2); font: inherit; font-size: 12px; cursor: pointer; }
+.link-btn:hover { text-decoration: underline; }
+
+.cheats-win {
+  background: var(--bg); border: 1px solid var(--line); border-radius: 12px;
+  width: min(820px, 94vw); height: min(780px, 92vh); display: flex; flex-direction: column; overflow: hidden;
+  box-shadow: 0 20px 60px rgba(0,0,0,.6);
+}
+.cheats-win .win-head h1 { font-size: 17px; }
+.cheat-src { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.cheat-tools { display: flex; align-items: center; gap: 12px; padding: 14px 20px 0; }
+.cheat-tools input { flex: 1; }
+.cheat-count { color: var(--muted); font-size: 13px; white-space: nowrap; }
+.cheats-win > .hint { padding: 0 20px; margin: 10px 0 8px; }
+.cheat-list { flex: 1; overflow-y: auto; padding: 0 20px 20px; }
+.cheat-group { position: sticky; top: 0; z-index: 1; background: var(--bg); padding: 12px 0 6px; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: #b8bfd1; border-bottom: 1px solid var(--line); }
+.cheat { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid rgba(42,47,64,.6); }
+.cheat .desc { font-weight: 600; font-size: 14px; user-select: text; }
+.cheat .code {
+  grid-column: 1 / -1; margin: 0; padding: 6px 10px; max-height: 7.6em; overflow: auto; border-radius: 6px;
+  background: var(--bg-2); color: #c9d3f0; font: 12px/1.45 Consolas, 'Cascadia Mono', monospace; user-select: text; white-space: pre;
+}
+.cheat .acts { display: flex; gap: 6px; }
+.cheat .use.on { background: rgba(62,207,142,.14); border-color: rgba(62,207,142,.5); color: var(--ok); }
+.cheat .use.on:hover { background: rgba(255,91,110,.12); border-color: rgba(255,91,110,.5); color: var(--danger); }
+.cheat.on .desc::before { content: '● '; color: var(--ok); }
+.cheat-only { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; white-space: nowrap; cursor: pointer; }

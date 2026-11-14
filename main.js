@@ -16,6 +16,8 @@ const { createGameMeta } = require('./lib/gamemeta');
 const gamelists = require('./lib/gamelists');
 const { createRetroAchievements } = require('./lib/retroachievements');
 const { createRaConnect } = require('./lib/raconnect');
+const { createGameContent } = require('./lib/gamecontent');
+const cheatInstall = require('./lib/cheatinstall');
 
 const CONFIG_PATH = path.join(app.getPath('userData'), 'config.json');
 const DEFAULT_CONFIG = {
@@ -32,6 +34,7 @@ const config = store.data; // objet vivant, partagé avec le registre
 const registry = createRegistry(store);
 const gameMeta = createGameMeta(store, path.join(app.getPath('userData'), 'covers'));
 const retro = createRetroAchievements({ store, cacheDir: path.join(app.getPath('userData'), 'cache') });
+const content = createGameContent({ store, cacheDir: path.join(app.getPath('userData'), 'cache') });
 // Compte RetroAchievements des émulateurs : jeton chiffré par Windows (le mot de passe n'est jamais gardé)
 const raConnect = createRaConnect({
   store,
@@ -300,6 +303,66 @@ ipcMain.handle('game:info', (_e, gamePath) => {
   }
 });
 ipcMain.handle('game:reveal', (_e, gamePath) => shell.showItemInFolder(gamePath));
+
+// « Contenu pour ce jeu » : manuel numérisé et codes de triche
+ipcMain.handle('content:cheats', (_e, game) => content.cheats(game));
+ipcMain.handle('content:manual', (_e, game) => content.manual(game));
+const manualWindows = new Map(); // fichier ou adresse -> fenêtre déjà ouverte
+ipcMain.handle('content:openManual', async (_e, { game, id, title }) => {
+  try {
+    const { file, url } = await content.manualFile(game, id);
+    const key = file || url;
+    const open = manualWindows.get(key);
+    if (open && !open.isDestroyed()) { open.focus(); return { ok: true }; }
+    const w = new BrowserWindow({
+      width: 980,
+      height: 860,
+      backgroundColor: '#101218',
+      title: `Manuel — ${title || game.name}`,
+      autoHideMenuBar: true,
+      webPreferences: { plugins: true, contextIsolation: true, nodeIntegration: false, sandbox: true }, // plugins : lecteur PDF de Chromium
+    });
+    w.on('page-title-updated', (e) => e.preventDefault());
+    // Liens du manuel / de la liseuse : dans le navigateur, pas dans l'appli
+    w.webContents.setWindowOpenHandler(({ url: u }) => { if (/^https?:/.test(u)) shell.openExternal(u); return { action: 'deny' }; });
+    manualWindows.set(key, w);
+    w.on('closed', () => manualWindows.delete(key));
+    if (file) await w.loadFile(file); else await w.loadURL(url);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+});
+ipcMain.handle('content:pickManual', async (_e, gamePath) => {
+  const r = await dialog.showOpenDialog(win, { title: 'Choisir le manuel (PDF)', properties: ['openFile'], filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+  if (r.canceled || !r.filePaths[0]) return { ok: false };
+  content.setManual(gamePath, r.filePaths[0]);
+  return { ok: true };
+});
+ipcMain.handle('content:clearManual', (_e, gamePath) => { content.setManual(gamePath, null); return { ok: true }; });
+
+// Codes de triche ajoutés directement dans l'émulateur : celui choisi pour la console,
+// sinon (plusieurs émulateurs sans défaut) le premier qui sait les recevoir.
+function cheatEmulator(system, emulatorId) {
+  const pref = emuById(emulatorId) || emuById(config.defaults[system]);
+  if (pref) return pref;
+  const list = config.emulators.filter((e) => e.systems.includes(system));
+  return list.find((e) => cheatInstall.supports(e)) || list[0] || null;
+}
+ipcMain.handle('cheats:state', (_e, { game, emulatorId }) => {
+  const emu = cheatEmulator(game.system, emulatorId);
+  if (!emu) return { emulator: null, supported: false, active: [] };
+  return { emulator: emu.name, supported: cheatInstall.supports(emu), active: cheatInstall.activeCheats(emu, game.path) };
+});
+ipcMain.handle('cheats:use', (_e, { game, emulatorId, cheat, on }) => {
+  const emu = cheatEmulator(game.system, emulatorId);
+  if (!emu) return { ok: false, error: 'Aucun émulateur configuré pour cette console.' };
+  try {
+    return { ok: true, emulator: emu.name, ...cheatInstall.useCheat(emu, game.path, cheat, on) };
+  } catch (e) {
+    return { ok: false, emulator: emu.name, error: e.message };
+  }
+});
 
 // Dossier de sauvegarde du jeu, dans l'émulateur qui le lance (lecture seule : rien n'est modifié)
 ipcMain.handle('game:openSaveFolder', async (_e, { game, emulatorId }) => {
