@@ -24,7 +24,7 @@ const state = {
   visible: [],
   selected: 0,
   launching: false,
-  view: 'library', // 'library' | 'game' | 'decrypt' | 'extras' (les réglages s'ouvrent par-dessus)
+  view: 'library', // 'library' | 'game' | 'decrypt' | 'extras' | 'shop' (les réglages s'ouvrent par-dessus)
   gamePath: null, // jeu affiché en grand (vue 'game')
   tab: 'general',
 };
@@ -1655,10 +1655,12 @@ function showView(name) {
   $('#view-library').classList.toggle('hidden', state.view !== 'library');
   $('#view-game').classList.toggle('hidden', state.view !== 'game');
   $('#view-decrypt').classList.toggle('hidden', state.view !== 'decrypt');
+  $('#view-shop').classList.toggle('hidden', state.view !== 'shop');
   $('#view-extras').classList.toggle('hidden', state.view !== 'extras');
   $('#view-settings').classList.toggle('hidden', name !== 'settings');
   $('#btn-settings').classList.toggle('active', name === 'settings');
   $('#btn-decrypt').classList.toggle('active', state.view === 'decrypt' && name !== 'settings');
+  $('#btn-shop').classList.toggle('active', state.view === 'shop' && name !== 'settings');
   $('#btn-extras').classList.toggle('active', state.view === 'extras' && name !== 'settings');
   if (name === 'settings') renderSettings();
   if (name === 'game') renderGamePage();
@@ -1813,6 +1815,7 @@ function endSettings() {
 }
 
 $('#btn-decrypt').onclick = () => showView('decrypt');
+$('#btn-shop').onclick = () => showView('shop');
 $('#btn-extras').onclick = () => showView('extras');
 $('#btn-help').onclick = openHelp;
 $('#help-close').onclick = closeHelp;

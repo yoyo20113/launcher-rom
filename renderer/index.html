@@ -10,6 +10,7 @@
   <aside class="sidebar">
     <div class="brand"><span class="brand-dot"></span>Launcher ROM</div>
     <nav id="nav"></nav>
+    <button class="nav-item tool-btn" id="btn-shop">🛒 Shop</button>
     <button class="nav-item tool-btn" id="btn-extras">📦 BIOS &amp; clés</button>
     <button class="nav-item tool-btn" id="btn-decrypt">🔓 Déchiffreur Azahar</button>
     <button class="nav-item tool-btn" id="btn-help" title="Raccourcis clavier et manette ( ? )">⌨ Raccourcis</button>
@@ -53,6 +54,18 @@
 
     <!-- Page d'un jeu (clic gauche sur une jaquette) -->
     <section id="view-game" class="view game-view hidden" aria-label="Page du jeu"></section>
+
+    <!-- Shop -->
+    <section id="view-shop" class="view hidden">
+      <header class="toolbar"><h1>Shop</h1></header>
+      <div class="panel">
+        <div class="empty-shop">
+          <div class="big">🛒</div>
+          <h2>Bientôt</h2>
+          <p class="hint">Cette page est vide pour l'instant.</p>
+        </div>
+      </div>
+    </section>
 
     <!-- BIOS & clés -->
     <section id="view-extras" class="view hidden">
