@@ -7,7 +7,7 @@
   "scripts": {
     "start": "electron .",
     "covers": "electron scripts/fetch-covers.js",
-    "test": "node test/smoke.js && node test/decrypt3ds.js && node test/coverdb.js && node test/retroachievements.js && node test/saves.js && node test/gamemeta.js && node test/gamecontent.js && node test/cheatinstall.js && node test/identify.js && node test/romshop.js"
+    "test": "node test/smoke.js && node test/decrypt3ds.js && node test/coverdb.js && node test/retroachievements.js && node test/saves.js && node test/gamemeta.js && node test/gamecontent.js && node test/cheatinstall.js && node test/identify.js && node test/romshop.js && node test/mods.js"
   },
   "devDependencies": {
     "electron": "^45.3.2"
