@@ -153,6 +153,23 @@
 
           <div class="panel">
             <div class="panel-head">
+              <h2>Sauvegardes</h2>
+              <div class="row-gap">
+                <button class="btn primary" id="btn-saves-export">⬆ Exporter</button>
+                <button class="btn" id="btn-saves-import">⬇ Importer</button>
+              </div>
+            </div>
+            <p class="hint">
+              Exporter crée un zip des sauvegardes de tous tes jeux, rangées en <code>Saves\console\jeu\sauvegarde</code> ; le launcher te demande où l'enregistrer.
+              Importer remet les sauvegardes d'un export dans le bon jeu, ou range seule une sauvegarde (ex : <code>Zelda.srm</code>) dans le jeu du même nom.
+              Une sauvegarde déjà présente et différente est gardée à côté en « .bak-launcher ». Pour les jeux Wii, PSP, 3DS et Wii U, la ROM doit être lisible
+              (Wii U : jeu décompressé). Les cartes mémoire partagées (PS1, PS2, GameCube, Dreamcast) vont dans « (Cartes mémoire) ».
+            </p>
+            <p class="status" id="saves-msg"></p>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
               <h2>Émulateurs fournis</h2>
               <button class="btn primary" id="btn-install-all">⬇ Tout installer</button>
             </div>

@@ -972,6 +972,33 @@ const EX_STATUS = {
 };
 
 function renderExtras() {
+// ---------- Sauvegardes : export / import ----------
+async function runSaves(button, call, describe) {
+  const msg = $('#saves-msg');
+  const buttons = [$('#btn-saves-export'), $('#btn-saves-import')];
+  buttons.forEach((b) => (b.disabled = true));
+  msg.className = 'status';
+  msg.textContent = 'En cours…';
+  try {
+    const r = await call();
+    if (r.canceled) { msg.textContent = ''; return; }
+    msg.className = `status ${r.ok ? 'ok' : 'ko'}`;
+    msg.textContent = r.ok ? describe(r) : `✗ ${r.error}`;
+    if (r.skipped?.length) console.info('Sauvegardes non importées :', r.skipped);
+  } finally {
+    buttons.forEach((b) => (b.disabled = false));
+  }
+}
+$('#btn-saves-export').onclick = () => runSaves('export', () => api.exportSaves(), (r) =>
+  `✓ ${r.files} fichier${r.files > 1 ? 's' : ''} exporté${r.files > 1 ? 's' : ''} (${r.games} jeu${r.games > 1 ? 'x' : ''}) dans ${r.file}`);
+$('#btn-saves-import').onclick = () => runSaves('import', () => api.importSaves(), (r) => {
+  const parts = [`${r.placed + r.replaced} importé${r.placed + r.replaced > 1 ? 's' : ''}`];
+  if (r.replaced) parts.push(`${r.replaced} remplacé${r.replaced > 1 ? 's' : ''} (ancien gardé en .bak-launcher)`);
+  if (r.same) parts.push(`${r.same} déjà identique${r.same > 1 ? 's' : ''}`);
+  if (r.skipped.length) parts.push(`${r.skipped.length} ignoré${r.skipped.length > 1 ? 's' : ''} : ${r.skipped.slice(0, 3).map((s) => `${s.name} (${s.reason})`).join(' ; ')}${r.skipped.length > 3 ? '…' : ''}`);
+  return (r.skipped.length && !r.placed && !r.replaced ? '✗ ' : '✓ ') + parts.join(' · ');
+});
+
   $('#ex-folder').textContent = ex.folder || '';
   const box = $('#ex-list');
   if (!ex.folder) return box.replaceChildren();
