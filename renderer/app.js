@@ -41,7 +41,6 @@ async function rescan(silent = false) {
   state.games = games.map((g) => ({ ...g, origName: g.name, origCover: g.cover }));
   decorateGames();
   const parts = [`${games.length} jeu${games.length > 1 ? 'x' : ''}`];
-  if (unknown.length) parts.push(`${unknown.length} fichier(s) non reconnu(s)`);
   if (missingFolders.length) parts.push(`dossier(s) introuvable(s) : ${missingFolders.join(', ')}`);
   $('#scan-info').textContent = state.config.romFolders.length ? parts.join(' · ') : '';
   if (unknown.length) console.info('Fichiers non reconnus :', unknown);
