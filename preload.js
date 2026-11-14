@@ -23,6 +23,8 @@ contextBridge.exposeInMainWorld('api', {
   raConnectStatus: () => ipcRenderer.invoke('ra:connectStatus'),
   raConnect: (user, password) => ipcRenderer.invoke('ra:connect', { user, password }),
   raDisconnect: () => ipcRenderer.invoke('ra:disconnect'),
+  exportSaves: () => ipcRenderer.invoke('saves:export'),
+  importSaves: () => ipcRenderer.invoke('saves:import'),
   clearGameCover: (gamePath) => ipcRenderer.invoke('game:clearCover', gamePath),
   gameInfo: (gamePath) => ipcRenderer.invoke('game:info', gamePath),
   revealGame: (gamePath) => ipcRenderer.invoke('game:reveal', gamePath),

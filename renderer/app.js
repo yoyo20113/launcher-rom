@@ -223,6 +223,15 @@ const RA_NOTES = {
   nogame: ["Ce jeu n'a pas de succès sur RetroAchievements (ou sa version n'est pas reconnue)."],
 };
 
+const RA_SORTS = {
+  site: ['Ordre du jeu', null],
+  most: ['Les plus obtenus', (a, b) => b.awarded - a.awarded],
+  least: ['Les moins obtenus', (a, b) => a.awarded - b.awarded],
+  low: ['Le moins de points', (a, b) => a.points - b.points],
+  high: ['Le plus de points', (a, b) => b.points - a.points],
+};
+let raSort = 'site';
+
 function fillAchievements(box, r) {
   if (r.status !== 'ok') {
     const [text, action] = RA_NOTES[r.status] || [`Succès indisponibles : ${r.error}`];
@@ -239,10 +248,13 @@ function fillAchievements(box, r) {
         el('div', { class: 'gp-progress' }, el('div', { style: `width:${pct}%` }))),
       el('a', { href: r.url, target: '_blank', rel: 'noreferrer', class: 'ra-link' }, 'Voir sur RetroAchievements')),
     r.by === 'title' ? el('div', { class: 'ra-note' }, "Jeu retrouvé d'après son nom : si ta ROM est une autre version, certains succès peuvent ne pas s'appliquer.") : null,
-    el('div', { class: 'ra-list' }, r.achievements.map((a) => el('div', { class: `ra-item${a.earned ? ' earned' : ''}`, title: a.earned ? `Débloqué le ${a.earned}` : 'Pas encore débloqué' },
+    el('label', { class: 'ra-sort' }, 'Trier par ',
+      el('select', { onchange: (e) => { raSort = e.target.value; fillAchievements(box, r); } },
+        ...Object.entries(RA_SORTS).map(([k, [label]]) => el('option', { value: k, selected: k === raSort }, label)))),
+    el('div', { class: 'ra-list' }, [...r.achievements].sort(RA_SORTS[raSort][1] || (() => 0)).map((a) => el('div', { class: `ra-item${a.earned ? ' earned' : ''}`, title: a.earned ? `Débloqué le ${a.earned}` : 'Pas encore débloqué' },
       el('img', { src: a.badge, alt: '', loading: 'lazy' }),
       el('div', { class: 'txt' }, el('strong', {}, a.title), el('span', {}, a.description)),
-      el('span', { class: 'pts' }, `${a.points} pts`)))),
+      el('span', { class: 'pts' }, `${a.points} pts`, a.awarded ? el('small', {}, `${a.awarded.toLocaleString('fr-FR')} joueurs`) : null)))),
   ].filter(Boolean));
 }
 
@@ -960,6 +972,33 @@ const EX_STATUS = {
 };
 
 function renderExtras() {
+// ---------- Sauvegardes : export / import ----------
+async function runSaves(button, call, describe) {
+  const msg = $('#saves-msg');
+  const buttons = [$('#btn-saves-export'), $('#btn-saves-import')];
+  buttons.forEach((b) => (b.disabled = true));
+  msg.className = 'status';
+  msg.textContent = 'En cours…';
+  try {
+    const r = await call();
+    if (r.canceled) { msg.textContent = ''; return; }
+    msg.className = `status ${r.ok ? 'ok' : 'ko'}`;
+    msg.textContent = r.ok ? describe(r) : `✗ ${r.error}`;
+    if (r.skipped?.length) console.info('Sauvegardes non importées :', r.skipped);
+  } finally {
+    buttons.forEach((b) => (b.disabled = false));
+  }
+}
+$('#btn-saves-export').onclick = () => runSaves('export', () => api.exportSaves(), (r) =>
+  `✓ ${r.files} fichier${r.files > 1 ? 's' : ''} exporté${r.files > 1 ? 's' : ''} (${r.games} jeu${r.games > 1 ? 'x' : ''}) dans ${r.file}`);
+$('#btn-saves-import').onclick = () => runSaves('import', () => api.importSaves(), (r) => {
+  const parts = [`${r.placed + r.replaced} importé${r.placed + r.replaced > 1 ? 's' : ''}`];
+  if (r.replaced) parts.push(`${r.replaced} remplacé${r.replaced > 1 ? 's' : ''} (ancien gardé en .bak-launcher)`);
+  if (r.same) parts.push(`${r.same} déjà identique${r.same > 1 ? 's' : ''}`);
+  if (r.skipped.length) parts.push(`${r.skipped.length} ignoré${r.skipped.length > 1 ? 's' : ''} : ${r.skipped.slice(0, 3).map((s) => `${s.name} (${s.reason})`).join(' ; ')}${r.skipped.length > 3 ? '…' : ''}`);
+  return (r.skipped.length && !r.placed && !r.replaced ? '✗ ' : '✓ ') + parts.join(' · ');
+});
+
   $('#ex-folder').textContent = ex.folder || '';
   const box = $('#ex-list');
   if (!ex.folder) return box.replaceChildren();

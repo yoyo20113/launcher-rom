@@ -10,6 +10,7 @@ const installer = require('./lib/installer');
 const decrypt3ds = require('./lib/decrypt3ds');
 const extras = require('./lib/extras');
 const userdata = require('./lib/userdata');
+const saves = require('./lib/saves');
 const { createGameMeta } = require('./lib/gamemeta');
 const gamelists = require('./lib/gamelists');
 const { createRetroAchievements } = require('./lib/retroachievements');
@@ -321,6 +322,38 @@ ipcMain.handle('userdata:can', (_e, ids) => Object.fromEntries(ids.map((id) => [
 
 // Fichiers requis manquants, par id d'émulateur (pour les onglets de réglages)
 ipcMain.handle('extras:missing', (_e, ids) => Object.fromEntries(ids.map((id) => [id, extras.missingDependencies(config.emulators.find((e) => e.id === id))])));
+// ---------- Export / import des sauvegardes ----------
+const savesCtx = () => ({ games: scanLibrary(config.romFolders).games, emulators: config.emulators, defaults: config.defaults });
+ipcMain.handle('saves:export', async () => {
+  try {
+    const found = saves.collectSaves(savesCtx());
+    if (!found.items.length) return { ok: false, error: "Aucune sauvegarde trouvée pour les jeux de ta bibliothèque." };
+    const r = await dialog.showSaveDialog(win, {
+      title: 'Où enregistrer les sauvegardes ?',
+      defaultPath: path.join(app.getPath('documents'), `Sauvegardes-${new Date().toISOString().slice(0, 10)}.zip`),
+      filters: [{ name: 'Archive zip', extensions: ['zip'] }],
+    });
+    if (r.canceled || !r.filePath) return { ok: false, canceled: true };
+    saves.writeExport(found.items, r.filePath);
+    return { ok: true, file: r.filePath, files: found.items.length, games: found.games, consoles: found.consoles };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});
+ipcMain.handle('saves:import', async () => {
+  const r = await dialog.showOpenDialog(win, {
+    title: "Choisir un export de sauvegardes (.zip) ou des sauvegardes seules",
+    properties: ['openFile', 'multiSelections'],
+    filters: [{ name: 'Sauvegardes', extensions: ['zip', 'srm', 'sav', 'dsv', 'eep', 'fla', 'mpk', 'sra', 'rtc', 'mcr', 'nv', 'state', 'state1', 'state2', 'state3', 'auto'] }, { name: 'Tous', extensions: ['*'] }],
+  });
+  if (r.canceled) return { ok: false, canceled: true };
+  try {
+    return { ok: true, ...saves.importSaves(r.filePaths, savesCtx()) };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});
+
 ipcMain.handle('extras:scan', (_e, folder) => {
   if (!folder || !fs.existsSync(folder)) return { ok: false, error: 'Dossier introuvable.' };
   return { ok: true, items: extras.planExtras(folder, config.emulators) };
