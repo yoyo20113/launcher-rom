@@ -4,10 +4,13 @@ Un launcher qui rassemble tous tes émulateurs : tu choisis un jeu, il se lance 
 
 ## Lancer
 
+Double-clique sur **`setup.bat`** : il installe les dépendances (`node_modules`, Electron compris) et télécharge la base de jaquettes (`jaquettes\`, ~1,7 Go, seulement si elle n'est pas déjà là ; `setup.bat --covers` la refait). Puis :
+
 ```bash
-npm install
 npm start
 ```
+
+Sans le script : `npm install` (puis `npm run covers` pour les jaquettes).
 
 ## Premier démarrage
 
