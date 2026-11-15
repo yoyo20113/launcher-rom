@@ -14,6 +14,9 @@ const installer = require('../lib/installer');
 const { PROFILES } = require('../lib/profiles');
 const { createStore, memoryAdapter } = require('../lib/store');
 const { createRegistry } = require('../lib/registry');
+const { createLocations } = require('../lib/locations');
+// Dossiers système d'un faux utilisateur (aucun test ne touche au vrai AppData)
+const sysDirs = (home) => ({ appdata: path.join(home, 'Roaming'), localappdata: path.join(home, 'Local'), documents: path.join(home, 'Documents') });
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'launcher-test-'));
 const later = [];
@@ -148,14 +151,20 @@ test(async () => {
   put('hasard.bin', 512 * 1024);                 // ignoré : nom inconnu
   const ex2 = path.join(tmp, 'ex-emus');
   const exe = (rel) => { const p = path.join(ex2, rel); touch(p); return p; };
+  const loc = createLocations(sysDirs(path.join(tmp, 'ex-home')));
+  const opts = { locations: loc };
   const emus2 = [
     { name: 'DuckStation', exe: exe('ds/duckstation-qt-x64-ReleaseLTCG.exe') },
     { name: 'PCSX2', exe: exe('pcsx2/pcsx2-qt.exe') },
     { name: 'Cemu', exe: exe('cemu/Cemu.exe') },
     { name: 'Azahar / Citra', exe: exe('azahar/azahar.exe') },
   ];
+  // Installations portables, comme celles du launcher
+  touch(path.join(ex2, 'ds', 'portable.txt'));
+  touch(path.join(ex2, 'pcsx2', 'portable.ini'));
   fs.mkdirSync(path.join(ex2, 'cemu', 'portable'));
-  const plan = extras.planExtras(x, emus2);
+  fs.mkdirSync(path.join(ex2, 'azahar', 'user'));
+  const plan = extras.planExtras(x, emus2, opts);
   const by = Object.fromEntries(plan.map((i) => [i.name, i]));
   assert.equal(plan.length, 5, 'hasard.bin ignoré');
   assert.equal(by['scph5501.bin'].dest, path.join(ex2, 'ds', 'bios', 'scph5501.bin'));
@@ -166,20 +175,55 @@ test(async () => {
   const res = await extras.applyExtras(plan);
   assert.equal(res.copied.length, 4);
   assert.ok(fs.existsSync(by['aes_keys.txt'].dest));
-  const again = extras.planExtras(x, emus2);
+  const again = extras.planExtras(x, emus2, opts);
   assert.ok(again.filter((i) => i.status !== 'no-emulator').every((i) => i.status === 'same'), 'rien à refaire');
   fs.writeFileSync(by['keys.txt'].dest, 'autre contenu');
-  assert.equal(extras.planExtras(x, emus2).find((i) => i.name === 'keys.txt').status, 'exists', 'jamais écrasé');
+  assert.equal(extras.planExtras(x, emus2, opts).find((i) => i.name === 'keys.txt').status, 'exists', 'jamais écrasé');
 
   // Dépendances manquantes (après la copie : PS1, PS2, Cemu, Azahar sont complets)
-  assert.deepEqual(emus2.flatMap((e) => extras.missingDependencies(e)), []);
+  assert.deepEqual(emus2.flatMap((e) => extras.missingDependencies(e, opts)), []);
   const flycast = { name: 'Flycast', exe: exe('flycast/flycast.exe') };
-  const miss = extras.missingDependencies(flycast);
+  const miss = extras.missingDependencies(flycast, opts);
   assert.equal(miss.length, 1);
   assert.equal(miss[0].label, 'BIOS Dreamcast');
-  assert.deepEqual(extras.missingDependencies({ name: 'Flycast', exe: path.join(ex2, 'absent', 'flycast.exe') }), [], 'exécutable introuvable : déjà signalé ailleurs');
+  assert.equal(miss[0].dest, path.join(ex2, 'flycast', 'data'), 'Flycast jamais lancé : data\\ à côté de lui');
+  assert.deepEqual(extras.missingDependencies({ name: 'Flycast', exe: path.join(ex2, 'absent', 'flycast.exe') }, opts), [], 'exécutable introuvable : déjà signalé ailleurs');
   fs.rmSync(path.join(ex2, 'azahar', 'user'), { recursive: true });
-  assert.equal(extras.missingDependencies(emus2[3])[0].label, 'Clés / fichiers système 3DS');
+  assert.equal(extras.missingDependencies(emus2[3], opts)[0].label, 'Clés / fichiers système 3DS');
+});
+
+// --- BIOS & clés : émulateurs installés normalement (données dans AppData / Documents) ---
+test(async () => {
+  const home = path.join(tmp, 'std-home');
+  const sys = sysDirs(home);
+  const opts = { locations: createLocations(sys) };
+  const src = path.join(tmp, 'std-src');
+  const put = (rel, size = 10) => { const p = path.join(src, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, Buffer.alloc(size, 1)); };
+  put('prod.keys'); put('aes_keys.txt'); put('scph5501.bin', 512 * 1024);
+  const dir = path.join(tmp, 'std-emus');
+  const exe = (rel) => { const p = path.join(dir, rel); touch(p); return p; };
+  const eden = { name: 'Eden', exe: exe('eden/eden.exe') };
+  const ryu = { name: 'Ryujinx', exe: exe('ryu/Ryujinx.exe') };
+  const citra = { name: 'Citra', exe: exe('citra/citra-qt.exe') };
+  const ds = { name: 'DuckStation', exe: exe('ds/duckstation-qt-x64-ReleaseLTCG.exe') };
+  fs.mkdirSync(path.join(sys.appdata, 'Citra'), { recursive: true }); // Citra déjà lancé : ses données existent
+
+  const plan = extras.planExtras(src, [eden, ryu, citra, ds], opts);
+  const dest = (rule) => plan.find((i) => i.rule === rule).dest;
+  assert.equal(dest('switch-keys-yuzu'), path.join(sys.appdata, 'eden', 'keys', 'prod.keys'), 'Eden jamais lancé : son dossier AppData');
+  assert.equal(dest('switch-keys-ryujinx'), path.join(sys.appdata, 'Ryujinx', 'system', 'prod.keys'));
+  assert.equal(dest('3ds-keys'), path.join(sys.appdata, 'Citra', 'sysdata', 'aes_keys.txt'), 'le dossier AppData qui existe déjà');
+  assert.equal(dest('ps1-bios'), path.join(sys.documents, 'DuckStation', 'bios', 'scph5501.bin'));
+  assert.equal(extras.missingDependencies(eden, opts).find((m) => m.label === 'Clés Switch').dest, path.join(sys.appdata, 'eden', 'keys'));
+
+  const res = await extras.applyExtras(plan);
+  assert.equal(res.failed.length, 0, JSON.stringify(res.failed));
+  assert.ok(fs.existsSync(path.join(sys.appdata, 'eden', 'keys', 'prod.keys')));
+  // Aucun marqueur portable créé à côté des exécutables : l'émulateur garde ses données dans AppData
+  assert.equal(fs.existsSync(path.join(dir, 'eden', 'user')), false, 'pas de dossier user pour Eden');
+  assert.equal(fs.existsSync(path.join(dir, 'ryu', 'portable')), false, 'pas de dossier portable pour Ryujinx');
+  assert.equal(fs.existsSync(path.join(dir, 'citra', 'user')), false, 'pas de dossier user pour Citra');
+  assert.ok(!extras.missingDependencies(eden, opts).some((m) => m.label === 'Clés Switch'), 'clés trouvées dans AppData');
 });
 
 // --- Émulateur ajouté à la main alors qu'il est déjà installé par le launcher ---
@@ -268,6 +312,8 @@ test(async () => {
   const ryu = { name: 'Ryujinx', exe: path.join(emusDir, 'ryu', 'Ryujinx.exe') };
   const melon = { name: 'melonDS', exe: path.join(emusDir, 'melon', 'melonDS.exe') };
   for (const e of [yuzu, ryu, melon]) put(path.relative(base, e.exe));
+  fs.mkdirSync(path.join(emusDir, 'eden', 'user')); // Eden portable
+  const opts = { locations: createLocations(sysDirs(path.join(base, 'home'))) };
 
   // 1) firmware en zip (créé avec 7-Zip)
   put('src/zipcontent/aaaa.nca'); put('src/zipcontent/bbbb.cnmt.nca'); put('src/zipcontent/cccc.nca');
@@ -277,7 +323,7 @@ test(async () => {
   assert.equal(z.status, 0, 'zip de test créé');
   put('src/bios9.bin', 4096); put('src/firmware.bin', 262144);
 
-  const plan = extras.planExtras(path.join(base, 'src'), [yuzu, ryu, melon]);
+  const plan = extras.planExtras(path.join(base, 'src'), [yuzu, ryu, melon], opts);
   const fwYuzu = plan.find((i) => i.rule === 'switch-firmware-yuzu');
   assert.equal(fwYuzu.status, 'new');
   assert.equal(fwYuzu.dest, path.join(emusDir, 'eden', 'user', 'nand', 'system', 'Contents', 'registered'));
@@ -293,19 +339,19 @@ test(async () => {
 
   // 2) dossier de .nca (>= 50 fichiers)
   for (let i = 0; i < 55; i++) put(`src2/Firmware/${i}.nca`);
-  const plan2 = extras.planExtras(path.join(base, 'src2'), [yuzu]);
+  const plan2 = extras.planExtras(path.join(base, 'src2'), [yuzu], opts);
   const fw2 = plan2.filter((i) => i.rule === 'switch-firmware-yuzu');
   assert.equal(fw2.length, 1);
   assert.equal(fw2[0].kind, 'dir');
   await extras.applyExtras(plan2);
   assert.equal(fs.readdirSync(fwYuzu.dest).length, 3 + 55);
-  assert.equal(extras.planExtras(path.join(base, 'src2'), [yuzu]).find((i) => i.rule === 'switch-firmware-yuzu').status, 'same', 'déjà installé');
+  assert.equal(extras.planExtras(path.join(base, 'src2'), [yuzu], opts).find((i) => i.rule === 'switch-firmware-yuzu').status, 'same', 'déjà installé');
 
   // 3) dépendances manquantes : Ryujinx sans firmware, melonDS jamais signalé
-  const miss = extras.missingDependencies(ryu);
+  const miss = extras.missingDependencies(ryu, opts);
   assert.ok(miss.some((m) => m.label === 'Firmware Switch' && /Installer le firmware/.test(m.how)));
-  assert.deepEqual(extras.missingDependencies(melon), []);
-  assert.ok(!extras.missingDependencies(yuzu).some((m) => m.label === 'Firmware Switch'), 'Eden a son firmware');
+  assert.deepEqual(extras.missingDependencies(melon, opts), []);
+  assert.ok(!extras.missingDependencies(yuzu, opts).some((m) => m.label === 'Firmware Switch'), 'Eden a son firmware');
 });
 
 // --- Nom et image personnalisés d'un jeu ---
