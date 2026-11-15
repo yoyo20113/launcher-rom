@@ -9,6 +9,17 @@
         "start"
       ],
       "port": 3000
+    },
+    {
+      "name": "mobile-preview",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "mobile",
+        "run",
+        "preview"
+      ],
+      "port": 5180
     }
   ]
 }

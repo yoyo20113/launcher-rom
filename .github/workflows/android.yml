@@ -1,0 +1,39 @@
+# Construit l'APK Android (mobile/) et le met à disposition dans l'onglet Actions -> Artifacts.
+name: APK Android
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'mobile/**'
+      - 'lib/systems.js'
+      - 'lib/titlematch.js'
+      - '.github/workflows/android.yml'
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - run: npm test
+      - run: npm run sync
+      - name: Gradle assembleDebug
+        working-directory: mobile/android
+        run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Launcher-ROM-android
+          path: mobile/android/app/build/outputs/apk/debug/app-debug.apk

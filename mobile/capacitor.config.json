@@ -1,0 +1,8 @@
+{
+  "appId": "com.launcherrom.mobile",
+  "appName": "Launcher ROM",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#101218"
+  }
+}

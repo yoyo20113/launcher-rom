@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#101218" />
+  <meta name="color-scheme" content="dark" />
+  <title>Launcher ROM</title>
+  <link rel="stylesheet" href="css/app.css" />
+</head>
+<body>
+  <header class="appbar">
+    <div class="brand"><span class="brand-dot"></span><span id="view-title">Launcher ROM</span></div>
+    <button class="icon-btn" id="btn-search" aria-label="Rechercher">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    </button>
+    <button class="icon-btn" id="btn-random" aria-label="Jeu au hasard">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="3"/><circle cx="8.5" cy="8.5" r="1.2" class="fill"/><circle cx="15.5" cy="15.5" r="1.2" class="fill"/><circle cx="12" cy="12" r="1.2" class="fill"/></svg>
+    </button>
+  </header>
+
+  <div class="searchbar hidden" id="searchbar">
+    <input id="search" type="search" placeholder="Rechercher un jeu…" autocomplete="off" enterkeyhint="search" />
+    <button class="icon-btn" id="search-close" aria-label="Fermer la recherche">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+    </button>
+  </div>
+
+  <main id="main">
+    <!-- Jeux -->
+    <section id="view-library" class="view">
+      <nav class="chips" id="chips" aria-label="Consoles"></nav>
+      <div class="scan-info" id="scan-info"></div>
+      <section class="continue hidden" id="continue" aria-label="Continuer à jouer">
+        <h2>Continuer</h2>
+        <div class="continue-row" id="continue-row"></div>
+      </section>
+      <div class="grid" id="grid"></div>
+      <div class="empty hidden" id="empty">
+        <div class="empty-icon">🎮</div>
+        <h2 id="empty-title">Aucun jeu pour l'instant</h2>
+        <p id="empty-text">Choisis le dossier où sont rangées tes ROMs : le launcher trouve les jeux, leurs jaquettes et le bon émulateur.</p>
+        <button class="btn primary" id="btn-empty-add">Ajouter un dossier de ROMs</button>
+      </div>
+    </section>
+
+    <!-- Émulateurs -->
+    <section id="view-emus" class="view hidden">
+      <div class="panel">
+        <h2>Émulateurs installés</h2>
+        <p class="hint">Le launcher ne peut pas installer d'app tout seul sur Android : « Obtenir » ouvre la page officielle de l'émulateur.</p>
+        <div id="emu-list" class="emu-list"></div>
+      </div>
+      <div class="panel">
+        <h2>Émulateur par console</h2>
+        <p class="hint">« Auto » prend le meilleur émulateur installé. Un jeu peut aussi avoir le sien (page du jeu).</p>
+        <div id="system-emus" class="rows"></div>
+      </div>
+      <div class="panel">
+        <h2>Émulateur personnalisé</h2>
+        <p class="hint">Pour un émulateur absent de la liste : son nom de paquet (visible dans Paramètres Android → Applications), et comment il reçoit le jeu.</p>
+        <div id="custom-list" class="rows"></div>
+        <form id="custom-form" class="form" autocomplete="off">
+          <label>Nom<input name="name" placeholder="Mon émulateur" /></label>
+          <label>Paquet<input name="pkg" placeholder="org.exemple.emu" required spellcheck="false" autocapitalize="off" /></label>
+          <label>Activité (facultatif)<input name="activity" placeholder=".EmulationActivity" spellcheck="false" autocapitalize="off" /></label>
+          <label>Le jeu est passé
+            <select name="mode">
+              <option value="data">comme fichier ouvert (Intent VIEW)</option>
+              <option value="extra">dans un paramètre (extra)</option>
+            </select>
+          </label>
+          <label class="extra-only hidden">Nom du paramètre<input name="extraKey" placeholder="bootPath" spellcheck="false" autocapitalize="off" /></label>
+          <label>Sous la forme
+            <select name="value">
+              <option value="uri">URI content:// (recommandé)</option>
+              <option value="path">chemin de fichier /storage/…</option>
+            </select>
+          </label>
+          <label>Console<select name="system" id="custom-system"></select></label>
+          <button class="btn primary" type="submit">Ajouter l'émulateur</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- Réglages -->
+    <section id="view-settings" class="view hidden">
+      <div class="panel">
+        <h2>Dossiers de ROMs</h2>
+        <p class="hint">La console est reconnue par l'extension (.sfc, .gba, .nsp…) ou par le nom du dossier pour les formats partagés : <code>ROMs/PS2/jeu.iso</code>. Tu peux aussi l'imposer pour tout un dossier.</p>
+        <div id="folder-list" class="rows"></div>
+        <div class="actions">
+          <button class="btn primary" id="btn-add-folder">Ajouter un dossier</button>
+          <button class="btn" id="btn-rescan">Rescanner</button>
+        </div>
+      </div>
+      <div class="panel">
+        <h2>Jaquettes</h2>
+        <label class="switch-row">
+          <span><strong>Jaquettes en ligne</strong><br><span class="hint">libretro-thumbnails, téléchargées au besoin puis gardées en cache</span></span>
+          <input type="checkbox" id="opt-online" />
+        </label>
+        <p class="hint">Une image du même nom que la ROM (à côté, ou dans un dossier <code>covers</code>) passe toujours avant.</p>
+        <p class="hint error hidden" id="cover-error"></p>
+        <div class="actions"><button class="btn" id="btn-clear-covers">Vider le cache des jaquettes</button></div>
+      </div>
+      <div class="panel">
+        <h2>Bibliothèque</h2>
+        <div class="actions">
+          <button class="btn" id="btn-clear-history">Effacer l'historique</button>
+          <button class="btn" id="btn-clear-favs">Retirer tous les favoris</button>
+        </div>
+      </div>
+      <div class="panel about">
+        <h2>À propos</h2>
+        <p class="hint">Launcher ROM pour Android <span id="app-version"></span>. Les jeux, BIOS et clés ne sont pas fournis.</p>
+        <p class="hint" id="demo-note"></p>
+      </div>
+    </section>
+  </main>
+
+  <nav class="tabbar" aria-label="Navigation">
+    <button class="tab active" data-view="library">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg>
+      <span>Jeux</span>
+    </button>
+    <button class="tab" data-view="emus">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8h10a4 4 0 0 1 4 4v1.5a3.5 3.5 0 0 1-6.3 2.1L14 14.5h-4l-.7 1.1A3.5 3.5 0 0 1 3 13.5V12a4 4 0 0 1 4-4z"/><path d="M8 10.5v3M6.5 12h3"/><circle cx="15.5" cy="11.5" r=".8" class="fill"/><circle cx="17.2" cy="13.2" r=".8" class="fill"/></svg>
+      <span>Émulateurs</span>
+    </button>
+    <button class="tab" data-view="settings">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>
+      <span>Réglages</span>
+    </button>
+  </nav>
+
+  <!-- Page d'un jeu -->
+  <div class="sheet-backdrop hidden" id="sheet-backdrop"></div>
+  <section class="sheet hidden" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+    <div class="sheet-grip"></div>
+    <div class="sheet-body">
+      <div class="sheet-cover" id="sheet-cover"></div>
+      <div class="sheet-info">
+        <div class="sheet-sys" id="sheet-sys"></div>
+        <h2 id="sheet-title"></h2>
+        <div class="sheet-file" id="sheet-file"></div>
+        <div class="sheet-stats" id="sheet-stats"></div>
+      </div>
+    </div>
+    <button class="btn primary play-btn" id="sheet-play">▶ Jouer</button>
+    <div class="sheet-row">
+      <button class="btn" id="sheet-fav">☆ Favori</button>
+      <button class="btn" id="sheet-open-with">Ouvrir avec…</button>
+    </div>
+    <label class="sheet-emu">Émulateur pour ce jeu<select id="sheet-emu"></select></label>
+    <p class="hint" id="sheet-emu-note"></p>
+  </section>
+
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"><span id="toast-text"></span><button class="toast-action hidden" id="toast-action"></button></div>
+
+  <script src="shared/capacitor.js"></script>
+  <script src="shared/systems.js"></script>
+  <script src="shared/titlematch.js"></script>
+  <script src="js/native.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/library.js"></script>
+  <script src="js/emulators.js"></script>
+  <script src="js/covers.js"></script>
+  <script src="js/nav.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
