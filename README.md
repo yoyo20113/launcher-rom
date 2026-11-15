@@ -2,6 +2,8 @@
 
 Un launcher qui rassemble tous tes émulateurs : tu choisis un jeu, il se lance tout seul avec le bon émulateur.
 
+Version Android (téléphones, tablettes, Android TV) : dossier [`mobile/`](mobile/README.md).
+
 ## Installer (pour jouer)
 
 Lance **`Launcher-ROM-Setup-<version>.exe`** : un installeur Windows classique (choix du dossier, raccourcis, désinstallation dans les Paramètres Windows). Rien d'autre à installer, pas besoin de Node.js.

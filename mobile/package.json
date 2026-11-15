@@ -1,0 +1,24 @@
+{
+  "name": "launcher-rom-mobile",
+  "version": "1.0.0",
+  "description": "Launcher ROM pour Android : tes ROMs, leurs jaquettes, et le bon émulateur Android en un appui.",
+  "private": true,
+  "author": "yoyo20113",
+  "scripts": {
+    "shared": "node scripts/sync-shared.js",
+    "sync": "node scripts/sync-shared.js && cap sync android",
+    "android": "node scripts/sync-shared.js && cap sync android && cap open android",
+    "apk": "node scripts/sync-shared.js && cap sync android && node scripts/build-apk.js",
+    "telephone": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/installer-telephone.ps1",
+    "preview":"node scripts/sync-shared.js && node scripts/serve.js",
+    "test": "node scripts/sync-shared.js && node test/core.js"
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.6.2",
+    "@capacitor/app": "^8.0.0",
+    "@capacitor/core": "^8.6.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.6.2"
+  }
+}
