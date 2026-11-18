@@ -1,0 +1,30 @@
+[package]
+name = "lr-player"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+lr-base = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+anyhow = { workspace = true }
+regex = { workspace = true }
+unicode-normalization = { workspace = true }
+uuid = { workspace = true }
+ureq = { workspace = true }
+zip = { workspace = true }
+flate2 = { workspace = true }
+crc32fast = { workspace = true }
+sha1 = { workspace = true }
+sha2 = { workspace = true }
+aes = { workspace = true }
+hex = { workspace = true }
+base64 = { workspace = true }
+chrono = { workspace = true }
+url = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
