@@ -1,0 +1,26 @@
+[package]
+name = "launcher-rom"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "launcher-rom"
+path = "src/main.rs"
+
+[dependencies]
+lr-base = { workspace = true }
+lr-emus = { workspace = true }
+lr-roms = { workspace = true }
+lr-player = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+anyhow = { workspace = true }
+ureq = { workspace = true }
+eframe = { workspace = true }
+egui_extras = { workspace = true }
+image = { workspace = true }
+rfd = { workspace = true }
+gilrs = { workspace = true }
+chrono = { workspace = true }
+regex = { workspace = true }
+url = { workspace = true }

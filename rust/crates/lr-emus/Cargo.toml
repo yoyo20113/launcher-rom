@@ -1,0 +1,22 @@
+[package]
+name = "lr-emus"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+lr-base = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+anyhow = { workspace = true }
+regex = { workspace = true }
+uuid = { workspace = true }
+ureq = { workspace = true }
+# deflate64 : archives créées avec 7-Zip en mode « Ultra » (firmware Switch, mods)
+zip = { workspace = true, features = ["deflate64"] }
+# deflate / ppmd : autres méthodes possibles dans un .7z (pur Rust)
+sevenz-rust2 = { workspace = true, features = ["deflate", "ppmd"] }
+aes = { workspace = true }
+ctr = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
