@@ -5,6 +5,7 @@ members = ["crates/lr-base", "crates/lr-emus", "crates/lr-roms", "crates/lr-play
 [workspace.package]
 version = "1.0.0"
 edition = "2021"
+license = "MIT"
 
 # Dépendances partagées : un agent qui en ajoute une la déclare ici puis `x = { workspace = true }` dans sa crate.
 [workspace.dependencies]

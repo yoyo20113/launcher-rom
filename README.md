@@ -136,3 +136,7 @@ Sources : [libretro-thumbnails](https://github.com/libretro-thumbnails) (jaquett
 ```bash
 npm test
 ```
+
+## Licence
+
+[MIT](LICENSE) © 2026 yoyo20113. Les émulateurs téléchargés par le launcher gardent leur propre licence.

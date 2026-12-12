@@ -4,6 +4,7 @@
   "description": "Launcher ROM pour Android : tes ROMs, leurs jaquettes, et le bon émulateur Android en un appui.",
   "private": true,
   "author": "yoyo20113",
+  "license": "MIT",
   "scripts": {
     "shared": "node scripts/sync-shared.js",
     "sync": "node scripts/sync-shared.js && cap sync android",
