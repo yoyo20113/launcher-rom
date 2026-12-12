@@ -18,16 +18,18 @@
     "7zip-bin": "^5.2.0"
   },
   "author": "yoyo20113",
+  "license": "MIT",
   "build": {
     "appId": "com.launcherrom.app",
     "productName": "Launcher ROM",
-    "copyright": "Launcher ROM",
+    "copyright": "Copyright © 2026 yoyo20113",
     "directories": {
       "output": "dist"
     },
     "files": [
       "main.js",
       "preload.js",
+      "LICENSE",
       "lib/**",
       "renderer/**",
       "scripts/**",
